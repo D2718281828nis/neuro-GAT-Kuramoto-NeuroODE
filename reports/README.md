@@ -5,6 +5,7 @@
 - [Architecture overview](architecture_overview.svg)
 - [Measured three-task synthetic smoke metrics](synthetic_metrics.md)
 - [Machine-readable smoke metrics](synthetic_metrics.json)
+- [`ratings.txt` vs filename-label correlation](real_stew/ratings_correlation.md)
 
 The metrics report separates node reconstruction, link prediction, and graph prediction. It reports ROC-AUC and confusion matrices only for the two binary tasks; node reconstruction uses MAE, RMSE, and R² because it is a continuous task.
 
@@ -58,3 +59,7 @@ The text-based `architecture_overview.svg` preview is committed because this rev
 ## Real STEW experiment
 
 See [real STEW execution status and commands](real_stew_status.md). The real runner keeps train, validation, and test subjects disjoint and produces separate GAT/full-model reports; no metric is claimed unless actual dataset files were loaded.
+
+## `ratings.txt` sanity check
+
+`ratings.txt` is subject-level metadata and is never used for training or labeling (see the "What STEW is, and what `ratings.txt` contains" section in the top-level README). [`reports/analyze_ratings_correlation.py`](analyze_ratings_correlation.py) is a separate, standalone check: it joins each subject's self-reported `(rating_lo, rating_hi)` against the filename-derived binary label of the matching `sub{ID}_lo.txt`/`sub{ID}_hi.txt` recordings and reports correlation and paired significance tests. Results are in [`real_stew/ratings_correlation.md`](real_stew/ratings_correlation.md).

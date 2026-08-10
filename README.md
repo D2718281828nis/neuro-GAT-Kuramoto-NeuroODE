@@ -87,6 +87,14 @@ STEW ("Simultaneous Task EEG Workload") is the public Lim, Sourina & Wang (2018)
 
 This checkout already includes a local copy of STEW: the `dataset/` directory (96 recordings, one pair per subject) and `ratings.txt` are committed to this repository's git history, even though `dataset/` is also listed in `.gitignore` — the ignore rule only stops *new*, untracked files from being added there again, it does not untrack files already committed. In other words, the commands below work immediately against `--data-root dataset` without downloading STEW separately; a checkout that starts from a history without that data still needs to supply its own copy the way the rest of this section describes.
 
+Since `ratings.txt` plays no role in training, [`reports/analyze_ratings_correlation.py`](reports/analyze_ratings_correlation.py) exists purely as a dataset sanity check: it joins each subject's `(rating_lo, rating_hi)` pair against the filename-derived binary label of the matching `sub{ID}_lo.txt`/`sub{ID}_hi.txt` recordings and reports whether the self-reported ratings actually move the way the `hi`/`lo` label implies (point-biserial and Spearman correlation, a paired t-test and Wilcoxon signed-rank test on high-vs-low ratings per subject, and a slope/box plot). Run it with:
+
+```bash
+python reports/analyze_ratings_correlation.py --data-root dataset --ratings ratings.txt
+```
+
+It writes `reports/real_stew/ratings_correlation.{json,md,png,svg}`; the committed copy shows `n=45` matched subjects (the same three above excluded), point-biserial `r≈0.89` and paired-t-test `p≈1e-25`, i.e. the subjective ratings strongly agree with the filename label. This is descriptive statistics on real dataset files, not a claim about model performance.
+
 ### Installation and commands
 
 ```bash
@@ -173,6 +181,14 @@ STEW ("Simultaneous Task EEG Workload") — общедоступный дата�
 `ratings.txt` — отдельные метаданные уровня испытуемого из оригинального релиза датасета: после каждой сессии участники сами оценивали воспринимаемую умственную нагрузку по шкале от 1 до 9 (аналог одного пункта NASA-TLX), по одной строке на испытуемого в формате `subject_id, rating_lo, rating_hi`. Этот файл **не используется** ни для обучения, ни для разметки: `condition_from_path` и `discover_stew` в `data/stew.py` намеренно возвращают `None` для него (и для любого другого файла без явного маркера `hi`/`lo`), чтобы он никогда не был разобран как 14-канальная запись; это поведение закреплено тестом `tests/test_pipeline.py::test_stew_discovery_ignores_ratings_metadata`. Файл сохранён лишь как справочные данные для тех, кто хочет сопоставить предсказания модели с субъективными самооценками нагрузки участников. У испытуемых `05`, `24` и `42` нет строк в `ratings.txt`, поскольку их самооценки в оригинальном релизе оказались неполными — хотя их ЭЭГ-записи присутствуют в `dataset/`.
 
 В этом чекауте уже есть локальная копия STEW: каталог `dataset/` (96 записей, по паре на каждого испытуемого) и `ratings.txt` закоммичены в историю репозитория, несмотря на то что `dataset/` также перечислен в `.gitignore` — правило игнорирования лишь не даёт добавлять *новые* неотслеживаемые файлы в этот каталог повторно и не снимает с учёта уже закоммиченные файлы. Иначе говоря, команды ниже сразу работают с `--data-root dataset` без отдельной загрузки STEW; при чекауте из истории без этих данных STEW нужно получить отдельно, как описано выше.
+
+Поскольку `ratings.txt` никак не участвует в обучении, скрипт [`reports/analyze_ratings_correlation.py`](reports/analyze_ratings_correlation.py) существует исключительно как проверка согласованности датасета: он сопоставляет пару `(rating_lo, rating_hi)` каждого испытуемого с бинарной меткой, полученной из имени файла соответствующих записей `sub{ID}_lo.txt`/`sub{ID}_hi.txt`, и проверяет, действительно ли самооценки нагрузки меняются так, как предполагает метка `hi`/`lo` (точечно-бисериальная и ранговая корреляция Спирмена, парный t-тест и критерий Уилкоксона по разнице high-vs-low для каждого испытуемого, а также slope/box-графики). Запуск:
+
+```bash
+python reports/analyze_ratings_correlation.py --data-root dataset --ratings ratings.txt
+```
+
+Скрипт записывает `reports/real_stew/ratings_correlation.{json,md,png,svg}`; закоммиченная версия показывает `n=45` совпавших испытуемых (исключены те же три), точечно-бисериальную корреляцию `r≈0.89` и `p≈1e-25` для парного t-теста — то есть субъективные оценки убедительно согласуются с меткой из имени файла. Это описательная статистика по реальным файлам датасета, а не утверждение о качестве модели.
 
 ### Запуск, результаты и ограничения
 

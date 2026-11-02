@@ -17,4 +17,4 @@ python examples/stew_real_experiment.py --data-root dataset --model gat --epochs
 
 The script inserts its repository root before importing the sibling package, so it works even when the current directory is elsewhere. Installing the project in editable mode remains recommended.
 
-Each command refuses synthetic fallback and writes `reports/real_stew/<model>_metrics.json`, `<model>_report.md`, and both PNG/SVG training-loss plus validation-accuracy plots. Dataset files remain ignored and must not be committed.
+Each command refuses synthetic fallback and writes `reports/real_stew/<model>_metrics.json`, `<model>_report.md`, and both PNG/SVG training-loss plus validation-accuracy plots. The STEW recordings are committed in [`dataset/`](../dataset) on purpose (source and licence note — `dataset/README.md`); the metric files above are written to `reports/real_stew/`.

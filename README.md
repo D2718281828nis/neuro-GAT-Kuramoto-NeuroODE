@@ -75,7 +75,7 @@ Place the separately obtained STEW files below any configurable directory (space
   ...  # each recording has 14 EEG columns
 ```
 
-Dataset files are neither bundled nor cached in Git. Discovery is recursive and missing data produces an actionable error; real-data commands never substitute synthetic data. STEW files, channel count, and subjects are discovered rather than hard-coded (the repository started with only a license, so no prior loader was reusable). The implementation uses the commonly documented EPOC 14-channel order and configurable 128 Hz default; verify these against the metadata accompanying your copy.
+The STEW recordings are committed in `dataset/` on purpose (source and licence note — `dataset/README.md`); `--data-root` can point to any other copy. Discovery is recursive and missing data produces an actionable error; real-data commands never substitute synthetic data. STEW files, channel count, and subjects are discovered rather than hard-coded (the repository started with only a license, so no prior loader was reusable). The implementation uses the commonly documented EPOC 14-channel order and configurable 128 Hz default; verify these against the metadata accompanying your copy.
 
 Splits use subjects as groups. Normalizers record and fit only training-subject statistics. Validation/test subjects remain disjoint; functional connectivity must be computed per sample or within each training fold. Negative links are canonical undirected pairs without positives, reversals, or duplicates. Early stopping and model selection belong exclusively to validation subjects.
 

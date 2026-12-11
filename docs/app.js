@@ -3,6 +3,7 @@
   const $ = (id) => document.getElementById(id);
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const NE = window.NE;
+  const tr = window.tr || ((x) => x), L2 = window.L2 || ((en) => en);
 
   /* ---------- theme colours (canvas needs resolved values) ---------- */
   const COL = {};
@@ -13,6 +14,7 @@
   const themeChanged = () => { readCol(); redraws.forEach((f) => f()); };
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", themeChanged);
   new MutationObserver(themeChanged).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  window.addEventListener("langchange", themeChanged);
 
   const hexRgb = (h) => { const n = parseInt(h.replace("#", ""), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
   const rgba = (h, a) => { const [r, g, b] = hexRgb(h); return `rgba(${r},${g},${b},${a})`; };
@@ -84,6 +86,7 @@
     c.strokeStyle = color; c.lineWidth = 2.5; c.stroke();
   }
   function label(st, text, x, y, color = COL.ink, align = "left") {
+    text = tr(text);
     const c = st.ctx; c.font = "600 13px Overpass, system-ui, sans-serif"; c.textAlign = align; c.textBaseline = "middle";
     c.lineWidth = 4; c.strokeStyle = COL.bg; c.strokeText(text, x, y); c.fillStyle = color; c.fillText(text, x, y);
   }
@@ -128,7 +131,7 @@
   function lineChart(el, o) {
     el.innerHTML = '<div class="lg"></div><svg role="img"></svg><div class="tip"></div>';
     const svg = el.querySelector("svg"), tip = el.querySelector(".tip"), lg = el.querySelector(".lg");
-    svg.setAttribute("aria-label", o.title || "chart");
+    svg.setAttribute("aria-label", tr(o.title || "chart"));
     let S = [];
     const tx = o.logx ? Math.log10 : (x) => x, ty = o.logy ? Math.log10 : (y) => y;
     const nice = (a, b, n = 5) => {
@@ -137,9 +140,10 @@
     };
     function draw() {
       const W = svg.clientWidth, H = svg.clientHeight; if (!W) return;
+      lg.innerHTML = S.length > 1 ? S.map((s) => `<span><i style="background:var(--${s.c})"></i>${esc(tr(s.name))}</span>`).join("") : "";
       const m = { l: 56, r: 92, t: 10, b: 38 }, pw = W - m.l - m.r, ph = H - m.t - m.b;
       const pts = S.flatMap((s) => s.pts.filter((p) => isFinite(tx(p[0])) && isFinite(ty(p[1]))));
-      if (!pts.length) { svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" style="fill:var(--ink2);font-size:14px">${esc(o.empty || "Press Train to start")}</text>`; return; }
+      if (!pts.length) { svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" style="fill:var(--ink2);font-size:14px">${esc(tr(o.empty || "Press Train to start"))}</text>`; return; }
       let x0 = Math.min(...pts.map((p) => tx(p[0]))), x1 = Math.max(...pts.map((p) => tx(p[0]))), y0 = Math.min(...pts.map((p) => ty(p[1]))), y1 = Math.max(...pts.map((p) => ty(p[1])));
       if (o.y0 != null) y0 = Math.min(y0, o.y0); if (o.y1 != null) y1 = Math.max(y1, o.y1);
       if (x1 === x0) x1 = x0 + 1; if (y1 === y0) { y1 += 0.5; y0 -= 0.5; }
@@ -152,8 +156,8 @@
       for (const v of yt) h += `<line x1="${m.l}" x2="${m.l + pw}" y1="${sy(v)}" y2="${sy(v)}" style="stroke:var(--rule)"/><text x="${m.l - 8}" y="${sy(v) + 4}" text-anchor="end" style="fill:var(--ink2);font-size:12px">${tl(v, o.logy)}</text>`;
       for (const v of xt) h += `<text x="${sx(v)}" y="${m.t + ph + 18}" text-anchor="middle" style="fill:var(--ink2);font-size:12px">${tl(v, o.logx)}</text>`;
       h += `<line x1="${m.l}" x2="${m.l + pw}" y1="${m.t + ph}" y2="${m.t + ph}" style="stroke:var(--ink2)"/>`;
-      h += `<text x="${m.l + pw / 2}" y="${H - 4}" text-anchor="middle" style="fill:var(--ink2);font-size:12px">${esc(o.xlabel)}</text>`;
-      h += `<text transform="translate(12 ${m.t + ph / 2}) rotate(-90)" text-anchor="middle" style="fill:var(--ink2);font-size:12px">${esc(o.ylabel)}</text>`;
+      h += `<text x="${m.l + pw / 2}" y="${H - 4}" text-anchor="middle" style="fill:var(--ink2);font-size:12px">${esc(tr(o.xlabel))}</text>`;
+      h += `<text transform="translate(12 ${m.t + ph / 2}) rotate(-90)" text-anchor="middle" style="fill:var(--ink2);font-size:12px">${esc(tr(o.ylabel))}</text>`;
       const ends = [];
       for (const s of S) {
         const q = s.pts.filter((p) => isFinite(tx(p[0])) && isFinite(ty(p[1]))); if (!q.length) continue;
@@ -162,7 +166,7 @@
         const e = q[q.length - 1]; ends.push({ y: sy(e[1]), x: sx(e[0]), s });
       }
       ends.sort((a, b) => a.y - b.y); for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 15) ends[i].y = ends[i - 1].y + 15;
-      for (const e of ends) h += `<text x="${e.x + 8}" y="${e.y + 4}" style="fill:var(--ink);font-size:12px;font-weight:600">${esc(e.s.short || e.s.name)}</text>`;
+      for (const e of ends) h += `<text x="${e.x + 8}" y="${e.y + 4}" style="fill:var(--ink);font-size:12px;font-weight:600">${esc(tr(e.s.short || e.s.name))}</text>`;
       h += `<line class="xh" y1="${m.t}" y2="${m.t + ph}" style="stroke:var(--ink2);display:none"/><rect x="${m.l}" y="${m.t}" width="${pw}" height="${ph}" fill="transparent"/>`;
       svg.innerHTML = h;
       const xh = svg.querySelector(".xh"), rect = svg.querySelector("rect");
@@ -174,7 +178,7 @@
         }
         if (!best) return;
         xh.setAttribute("x1", sx(best[0])); xh.setAttribute("x2", sx(best[0])); xh.style.display = "";
-        tip.innerHTML = `<b>${esc(o.xlabel)}: ${esc(fmt(best[0], 3))}</b><br>` + rows.map(([s, p]) => `<span style="color:var(--${s.c})">■</span> ${esc(s.name)}: ${esc(fmt(p[1], 4))}`).join("<br>");
+        tip.innerHTML = `<b>${esc(tr(o.xlabel))}: ${esc(fmt(best[0], 3))}</b><br>` + rows.map(([s, p]) => `<span style="color:var(--${s.c})">■</span> ${esc(tr(s.name))}: ${esc(fmt(p[1], 4))}`).join("<br>");
         tip.style.display = "block"; const tw = tip.offsetWidth; tip.style.left = Math.min(W - tw, Math.max(0, mx + 14)) + "px"; tip.style.top = "30px";
       };
       rect.onpointerleave = () => { xh.style.display = "none"; tip.style.display = "none"; };
@@ -183,7 +187,6 @@
     return {
       set(series) {
         S = series;
-        lg.innerHTML = series.length > 1 ? series.map((s) => `<span><i style="background:var(--${s.c})"></i>${esc(s.name)}</span>`).join("") : "";
         draw();
       },
     };
@@ -256,8 +259,8 @@
     function reset() { const r = NE.rng((Math.random() * 1e9) | 0); for (let i = 0; i < N; i++) { th[i] = r() * 2 * Math.PI; amp[i] = r(); xi[i] = NE.gauss(r); } time = 0; hist = [[], []]; }
     graph(); reset();
     on("kGraph", () => { graph(); draw(); }); on("kReset", () => { reset(); draw(); }, "click");
-    on("kPlay", () => { playing = !playing; $("kPlay").textContent = playing ? "Pause" : "Play"; }, "click");
-    $("kPlay").textContent = playing ? "Pause" : "Play";
+    on("kPlay", () => { playing = !playing; $("kPlay").textContent = tr(playing ? "Pause" : "Play"); }, "click");
+    $("kPlay").textContent = tr(playing ? "Pause" : "Play");
     on("kEdges", () => draw());
     const order = (idx) => { let c = 0, s = 0; for (const i of idx) { c += Math.cos(th[i]); s += Math.sin(th[i]); } return Math.hypot(c, s) / idx.length; };
     const ALL = [...Array(N).keys()], BYB = BANDS.map((_, b) => [...Array(R).keys()].map((r) => r * B + b));
@@ -305,7 +308,7 @@
     }
     function bars() {
       const rows = BYB.map((idx, b) => [BANDS[b], order(idx)]);
-      $("kBars").innerHTML = '<div class="lg">synchronisation within each band now</div>' + rows.map(([n, r]) => `<div class="barrow"><span>${n} band</span><div><i style="width:${(r * 100).toFixed(1)}%"></i></div><span>${r.toFixed(2)}</span></div>`).join("");
+      $("kBars").innerHTML = '<div class="lg">' + esc(tr("synchronisation within each band now")) + '</div>' + rows.map(([n, r]) => `<div class="barrow"><span>${L2(n + " band", n + "-ритм")}</span><div><i style="width:${(r * 100).toFixed(1)}%"></i></div><span>${r.toFixed(2)}</span></div>`).join("");
     }
     function record() {
       hist[0].push([+time.toFixed(2), order(ALL)]); hist[1].push([+time.toFixed(2), BYB.reduce((a, idx) => a + order(idx), 0) / B]);
@@ -314,6 +317,7 @@
       bars();
     }
     record(); draw();
+    window.addEventListener("langchange", () => { $("kPlay").textContent = tr(playing ? "Pause" : "Play"); bars(); });
     onFrame($("kuraC"), (dt) => {
       if (!playing) return; for (let k = 0; k < 3; k++) step(0.02); draw();
       if (++frameCount % 6 === 0) record();
@@ -340,7 +344,7 @@
       }
       $("rErr").textContent = fmt(err / starts.length);
       $("rPar").textContent = `82 (ResNet: ${82 * L()})`;
-      label(st, `${L()} residual block${L() > 1 ? "s" : ""}, Δt = ${(T() / L()).toFixed(3)}`, 12, st.h - 16, COL.ink);
+      label(st, L2(`${L()} residual block${L() > 1 ? "s" : ""}`, `остаточных блоков: ${L()}`) + `, Δt = ${(T() / L()).toFixed(3)}`, 12, st.h - 16, COL.ink);
     }
     draw();
   }
@@ -357,7 +361,7 @@
         A.min = F.a[1]; A.max = F.a[2]; A.step = (F.a[2] - F.a[1]) / 100; A.value = F.a[3];
         Bn.min = F.b[1]; Bn.max = F.b[2]; Bn.step = F.b[4] || (F.b[2] - F.b[1]) / 100; Bn.value = F.b[3]; z0 = F.z0.slice(); P.reset();
       }
-      $("fAL").textContent = F.a[0]; $("fBL").textContent = F.b[0];
+      $("fAL").textContent = tr(F.a[0]); $("fBL").textContent = tr(F.b[0]);
       $("fAO").textContent = (+A.value).toFixed(2); $("fBO").textContent = F.b[4] ? String(Math.round(+Bn.value)) : (+Bn.value).toFixed(2);
       f = F.make(+A.value, +Bn.value);
     }
@@ -368,7 +372,7 @@
     on("fFlow", () => { P.reset(); paint(); });
     st.cv.addEventListener("pointerdown", (ev) => { z0 = toWorld(st, v, ev); paint(); });
     st.cv.addEventListener("pointermove", (ev) => { if (!v) return; const p = toWorld(st, v, ev), d = f(0, p); $("fTag").textContent = `z = (${p[0].toFixed(2)}, ${p[1].toFixed(2)})   f(z) = (${d[0].toFixed(2)}, ${d[1].toFixed(2)})`; });
-    st.cv.addEventListener("pointerleave", () => { $("fTag").textContent = "click to place the start point"; });
+    st.cv.addEventListener("pointerleave", () => { $("fTag").textContent = tr("click to place the start point"); });
     let convTimer = 0;
     function paint() {
       if (!st.w) return; v = fitSquare(st, 3);
@@ -389,7 +393,7 @@
       if (chk("fBack")) {
         const back = NE.solve(f, pts.at(-1), -T, h, method, tl).pts.map((p) => [p[1], p[2]]);
         path(o, v, back, COL.ink, 2.5, [3, 5]); dot(o, v, back.at(-1), COL.ink2, 4);
-        label(o, `back at start? miss = ${fmt(Math.hypot(back.at(-1)[0] - z0[0], back.at(-1)[1] - z0[1]))}`, 12, o.h - 16, COL.ink);
+        label(o, `${L2("back at start? miss = ", "вернулись в начало? промах = ")}${fmt(Math.hypot(back.at(-1)[0] - z0[0], back.at(-1)[1] - z0[1]))}`, 12, o.h - 16, COL.ink);
       }
       const e = ref.pts.at(-1), q = sol.pts.at(-1);
       $("fNfe").textContent = sol.nfe; $("fErr").textContent = fmt(Math.hypot(q[1] - e[1], q[2] - e[2]));
@@ -416,6 +420,8 @@
       $("ordE").textContent = fmt(orders.euler, 2); $("ordM").textContent = fmt(orders.midpoint, 2); $("ordR").textContent = fmt(orders.rk4, 2);
     }
     setField(false); paint();
+    const resetTag = () => { $("fTag").textContent = tr("click to place the start point"); };
+    resetTag(); window.addEventListener("langchange", () => { setField(true); resetTag(); });
     onFrame(st.cv, () => { if (reduce || !chk("fFlow") || !v) return; P.step(v, f, 1); frame(); });
   }
 
@@ -467,11 +473,11 @@
         const eta = 0.15 / Math.max(1, Math.hypot(g[0], g[1]) / 3), z1 = [z0[0] - eta * g[0], z0[1] - eta * g[1]];
         path(st, v, [z0, z1], COL.ink, 2.5); dot(st, v, z1, COL.ink2, 4);
         path(st, v, NE.solve(f, z1, Tv, Tv / n, "rk4").pts.map((p) => [p[1], p[2]]), COL.route, 1.5, [2, 4], 0.8);
-        label(st, `new loss ${fmt(loss(z1))} (was ${fmt(loss(z0))})`, 12, st.h - 16);
+        label(st, L2(`new loss ${fmt(loss(z1))} (was ${fmt(loss(z0))})`, `новые потери ${fmt(loss(z1))} (было ${fmt(loss(z0))})`), 12, st.h - 16);
       }
       cross(st, v, tgt, COL.ink); dot(st, v, z0, COL.ink, 6); dot(st, v, zT, COL.route, 6);
       label(st, "z(0)", X(st, v, z0[0]) + 10, Y(st, v, z0[1]) - 12); label(st, "z(T)", X(st, v, zT[0]) + 10, Y(st, v, zT[1]) - 12); label(st, "target", X(st, v, tgt[0]) + 10, Y(st, v, tgt[1]) + 14);
-      $("aGA").textContent = `(${fmt(g[0], 3)}, ${fmt(g[1], 3)})`; $("aGF").textContent = `(${fmt(gf[0], 3)}, ${fmt(gf[1], 3)})`; $("aMem").textContent = `${n + 1} vs 2`;
+      $("aGA").textContent = `(${fmt(g[0], 3)}, ${fmt(g[1], 3)})`; $("aGF").textContent = `(${fmt(gf[0], 3)}, ${fmt(gf[1], 3)})`; $("aMem").textContent = `${n + 1} ${L2("vs", "против")} 2`;
     }
     draw();
     onFrame(st.cv, (dt, now) => {
@@ -487,7 +493,7 @@
     const LR = bind("cLR", (x) => (10 ** x).toFixed(3)), TIME = bind("cTime", (x) => x.toFixed(2) + "·T", () => drawN());
     on("cData", () => { gen(); resetAll(); }); on("cAug", () => resetAll()); on("cNSolver", () => { flowCache = null; drawAll(); });
     on("cGrid", () => drawN()); on("cRegion", () => drawAll());
-    on("cTrain", () => { running = !running; $("cTrain").textContent = running ? "Pause" : "Train"; }, "click");
+    on("cTrain", () => { running = !running; $("cTrain").textContent = tr(running ? "Pause" : "Train"); }, "click");
     on("cReset", () => resetAll(), "click");
     function gen() {
       const r = NE.rng(42), nz = noise(), name = val("cData"), X = [], y = [];
@@ -586,14 +592,15 @@
         path(stN, W, pts, COL.ink, 2, [6, 4]);
       }
       pointsAt(stN, now, W);
-      $("cNTag").textContent = `Neural ODE at t = ${(tau * NT()).toFixed(2)}${dim() === 3 ? ", first 2 of 3 dims" : ""}${half > 2.7 ? `, zoomed out ×${(half / 2.7).toFixed(1)}` : ""}`;
+      $("cNTag").textContent = `${L2("Neural ODE at t = ", "Neural ODE в момент t = ")}${(tau * NT()).toFixed(2)}${dim() === 3 ? L2(", first 2 of 3 dims", ", первые 2 из 3 измерений") : ""}${half > 2.7 ? `${L2(", zoomed out ×", ", отдалено ×")}${(half / 2.7).toFixed(1)}` : ""}`;
     }
     function drawAll() { drawM(); drawN(); chart.set([{ name: "MLP", c: "mlp", pts: hist.m }, { name: "Neural ODE", c: "node", pts: hist.n }]); }
     gen(); resetAll();
+    window.addEventListener("langchange", () => { $("cTrain").textContent = tr(running ? "Pause" : "Train"); updStats(); });
     let frames = 0;
     onFrame(stN.cv, (dt) => {
       let dirty = false;
-      if (running) { const t0 = performance.now(); do { trainStep(); } while (performance.now() - t0 < 14); dirty = true; if (it >= 3000) { running = false; $("cTrain").textContent = "Train"; } }
+      if (running) { const t0 = performance.now(); do { trainStep(); } while (performance.now() - t0 < 14); dirty = true; if (it >= 3000) { running = false; $("cTrain").textContent = tr("Train"); } }
       if (chk("cAnim") && !reduce) { tAnim += dt / 3; if (tAnim > 1.35) tAnim = 0; flowCache && flowCache.ver === ver ? drawN() : null; }
       if (dirty && ++frames % 6 === 0) { updStats(); drawAll(); }
     });
@@ -606,7 +613,7 @@
     let mlp, fld, it = 0, running = false, hist = { m: [], n: [] };
     const Hh = bind("xH", null, () => reset());
     on("xTarget", () => reset()); on("xAug", () => reset()); on("xJumps", () => draw());
-    on("xTrain", () => { running = !running; $("xTrain").textContent = running ? "Pause" : "Train"; }, "click"); on("xReset", () => reset(), "click");
+    on("xTrain", () => { running = !running; $("xTrain").textContent = tr(running ? "Pause" : "Train"); }, "click"); on("xReset", () => reset(), "click");
     const d = () => (chk("xAug") ? 2 : 1), dts = Array(S).fill(T / S);
     const lift = (x) => (d() === 2 ? [x, 0] : [x]);
     function reset() { mlp = new NE.Net([1, Hh(), Hh(), 1], { seed: 4 }); fld = new NE.Net([d(), Hh(), d()], { seed: 6, zeroLast: 0.5 }); it = 0; hist = { m: [], n: [] }; draw(); }
@@ -644,10 +651,11 @@
       $("xMM").textContent = hist.m.length ? fmt(hist.m.at(-1)[1]) : "–"; $("xNM").textContent = hist.n.length ? fmt(hist.n.at(-1)[1]) : "–";
     }
     reset();
+    window.addEventListener("langchange", () => { $("xTrain").textContent = tr(running ? "Pause" : "Train"); });
     let frames = 0;
     onFrame(stT.cv, () => {
       if (!running) return; const t0 = performance.now(); do { step(); } while (performance.now() - t0 < 12);
-      if (it >= 2500) { running = false; $("xTrain").textContent = "Train"; }
+      if (it >= 2500) { running = false; $("xTrain").textContent = tr("Train"); }
       if (++frames % 4 === 0) draw();
     });
   }
@@ -662,7 +670,7 @@
     let sys, truth, obs, mlp, fld, it = 0, running = false, hist = { m: [], n: [] }, seed = 1;
     const Nn = bind("sN", null, () => newData()), irr = bind("sIrr", (x) => x.toFixed(2), () => newData()), nz = bind("sNoise", (x) => x.toFixed(2), () => newData()), frac = bind("sTrainFrac", (x) => Math.round(x * 100) + "%", () => newData());
     on("sSys", () => newData()); on("sTrue", () => draw());
-    on("sTrain", () => { running = !running; $("sTrain").textContent = running ? "Pause" : "Train"; }, "click"); on("sReset", () => { seed++; newData(); }, "click");
+    on("sTrain", () => { running = !running; $("sTrain").textContent = tr(running ? "Pause" : "Train"); }, "click"); on("sReset", () => { seed++; newData(); }, "click");
     const truthAt = (t) => { const k = Math.min(truth.length - 1, Math.max(0, Math.round(t / 0.01))); return [truth[k][1], truth[k][2]]; };
     function newData() {
       sys = SYS[val("sSys")]; truth = NE.solve(sys.f, sys.z0, sys.T, 0.01, "rk4").pts;
@@ -711,10 +719,11 @@
       chart.set([{ name: "MLP of time", short: "MLP", c: "mlp", pts: hist.m }, { name: "Neural ODE", c: "node", pts: hist.n }]);
     }
     newData();
+    window.addEventListener("langchange", () => { $("sTrain").textContent = tr(running ? "Pause" : "Train"); });
     let frames = 0;
     onFrame(stP.cv, () => {
       if (!running) return; const t0 = performance.now(); do { step(); } while (performance.now() - t0 < 12);
-      if (it >= 4000) { running = false; $("sTrain").textContent = "Train"; }
+      if (it >= 4000) { running = false; $("sTrain").textContent = tr("Train"); }
       if (++frames % 5 === 0) draw();
     });
   }

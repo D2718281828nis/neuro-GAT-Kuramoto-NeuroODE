@@ -439,6 +439,7 @@
       $("oTag1").textContent = L2(`Classic: dz/dt = ${e.txt(A())}`, `Классика: dz/dt = ${e.txt(A())}`);
       $("oTag2").textContent = L2("Neural ODE: dz/dt = f_θ(z), learned from ×", "Neural ODE: dz/dt = f_θ(z), выучена по ×");
       $("oTagF").textContent = L2("right-hand side vs z: blue written by hand, magenta learned; band = where data was", "правая часть от z: синяя — написана, пурпурная — выучена; полоса — где были данные");
+      drawP();
       $("oErrC").textContent = fmt(C.err, 3); $("oErrN").textContent = fmt(M.err, 3); $("oIt").textContent = it;
       const hh = h(), pn = (x) => (x < 0 ? `(−${fmt(-x, 3)})` : fmt(x, 3)), row = (name, fx, Z, col) => k < N()
         ? `<div><b style="color:${col}">${name}</b>: ${fx} = ${fmt(Z.first[k], 3)}; &nbsp;z<sub>${k + 1}</sub> = ${fmt(Z.zs[k], 3)} + ${fmt(hh, 3)}·${m() === "rk4" ? L2("slope", "наклон") : pn(Z.first[k])} = <b>${fmt(Z.zs[k + 1], 3)}</b></div>`
@@ -459,6 +460,90 @@
     onFrame($("oC2"), () => { if (running) { for (let i = 0; i < 5; i++) trainStep(); draw(); } });
     const cells = () => { for (const td of document.querySelectorAll("table.par td[data-l]")) { const i = td.cellIndex; td.dataset.l = i === 1 ? tr("Classic ODE") : i === 2 ? "Neural ODE" : ""; } };
     window.addEventListener("langchange", () => { trainBtn(); cells(); });
+    /* ---- the flight recorder: one solve, call by call ---- */
+    let pPlaying = false, pAcc = 0, pList = null;
+    const pN = bind("pN", (v) => v, () => { pClamp(); drawP(); }), pSpeed = bind("pSpeed", (v) => v);
+    bind("pCall", (v) => v, () => drawP());
+    const pStages = () => (val("pSolver") === "rk4" ? 4 : 1);
+    function pClamp() { const n = pN() * pStages(), c = $("pCall"); c.max = n; if (+c.value > n) c.value = n; $("pCallO").textContent = c.value; }
+    function pSolve() { // record every network call of one solve
+      const n = pN(), hh = TT / n, rk = pStages() === 4, list = [], path = [Z0()];
+      const rec = (k, s, t, z) => { const hs = net.forward([z]); list.push({ k, s, t, z, hid: hs[1], o: hs[2][0] }); return hs[2][0]; };
+      let z = Z0();
+      for (let k = 0; k < n; k++) {
+        const t = k * hh;
+        if (!rk) z += hh * rec(k, 0, t, z);
+        else { const a = rec(k, 0, t, z), b = rec(k, 1, t + hh / 2, z + (hh / 2) * a), c = rec(k, 2, t + hh / 2, z + (hh / 2) * b), d = rec(k, 3, t + hh, z + hh * c); z += (hh / 6) * (a + 2 * b + 2 * c + d); }
+        path.push(z);
+      }
+      return { list, path, hh, rk };
+    }
+    const sS = canvas($("pS"), drawP), sH = canvas($("pH"), drawP);
+    function drawP() {
+      if (!net || !data) return;
+      pClamp(); const P = (pList = pSolve()), ci = +$("pCall").value, n = P.list.length, done = ci >= n, cur = P.list[Math.min(ci, n - 1)], st = pStages();
+      const kDone = done ? pN() : Math.floor(ci / st), e = eq();
+      // time series
+      sS.fit(); const pad = (e.y[1] - e.y[0]) * 0.08, v = view(-0.3, TT + 0.15, e.y[0] - pad, e.y[1] + pad + (e.y[1] - e.y[0]) * 0.2);
+      bg(sS); axes(sS, v, [0, 1, 2, 3, 4], e.y[1] > 3 ? [0, 1, 2, 3] : e.y[0] < -1 ? [-2, -1, 0, 1, 2] : [0, 0.5, 1, 1.5]);
+      for (let k = 0; k <= pN(); k++) { const x = X(sS, v, k * P.hh); sS.ctx.fillStyle = rgba(COL.ink, 0.08); sS.ctx.fillRect(x - 0.5, 0, 1, sS.h); }
+      if (chk("pExact")) path(sS, v, [...Array(81).keys()].map((i) => [(i * TT) / 80, e.ex((i * TT) / 80, Z0(), A())]), COL.ink, 1.6, [5, 5], 0.7);
+      const pts = P.path.slice(0, kDone + 1).map((z, i) => [i * P.hh, z]);
+      path(sS, v, pts, COL.node, 2.5); pts.forEach((p) => dot(sS, v, p, COL.node, 3.5, false));
+      if (!done) {
+        const mine = P.list.filter((c) => c.k === cur.k && c.s <= cur.s);
+        if (chk("pTrial") && P.rk) mine.forEach((c) => { dot(sS, v, [c.t, c.z], COL.ink2, 3.5); label(sS, `k${c.s + 1}`, X(sS, v, c.t) + [-14, -8, 10, 12][c.s], Y(sS, v, c.z) + [-14, -16, 16, -14][c.s], COL.ink2, "center"); });
+        const w = P.hh * 0.45; path(sS, v, [[cur.t - w, cur.z - w * cur.o], [cur.t + w, cur.z + w * cur.o]], COL.ink, 2.5);
+        dot(sS, v, [cur.t, cur.z], COL.bg, 6); const c = sS.ctx; c.strokeStyle = COL.node; c.lineWidth = 2.5; c.beginPath(); c.arc(X(sS, v, cur.t), Y(sS, v, cur.z), 7, 0, 7); c.stroke();
+      }
+      $("pTagS").textContent = L2(`z(t) built step by step · ${kDone} of ${pN()} steps done`, `z(t) строится шаг за шагом · сделано ${kDone} из ${pN()} шагов`);
+      // diagram of the current call
+      pNet(cur.z, cur.hid, cur.o, done);
+      $("pNetT").textContent = done ? L2("solve finished; last call shown", "решение закончено; показан последний вызов") : L2(`call ${ci + 1}: input z = ${fmt(cur.z, 3)}`, `вызов ${ci + 1}: вход z = ${fmt(cur.z, 3)}`);
+      // heat map: one column per call
+      sH.fit(); const H = sH.ctx, left = 24, top = 4, rows = 17, cw = (sH.w - left - 4) / n, rh = (sH.h - top - 18) / rows;
+      H.fillStyle = COL.panel; H.fillRect(0, 0, sH.w, sH.h);
+      const om = Math.max(1e-9, ...P.list.map((c) => Math.abs(c.o)));
+      for (let i = 0; i < Math.min(ci + 1, n); i++) {
+        const c = P.list[i];
+        for (let r = 0; r < rows; r++) {
+          const a = r < 16 ? c.hid[r] : c.o / om, y = top + r * rh + (r === 16 ? 3 : 0);
+          H.fillStyle = mix(COL.bg, a >= 0 ? COL.c0 : COL.c1, Math.min(1, Math.abs(a))); H.fillRect(left + i * cw + 0.5, y + 0.5, Math.max(1, cw - 1), rh - 1);
+        }
+      }
+      H.strokeStyle = rgba(COL.ink, 0.35); H.lineWidth = 1;
+      if (P.rk) for (let k = 1; k < pN(); k++) { const x = left + k * 4 * cw; H.beginPath(); H.moveTo(x, top); H.lineTo(x, top + rows * rh + 3); H.stroke(); }
+      if (!done) { H.strokeStyle = COL.node; H.lineWidth = 2; H.strokeRect(left + ci * cw, top, cw, rows * rh + 3); }
+      H.font = "10px Overpass, system-ui, sans-serif"; H.fillStyle = COL.ink2; H.textAlign = "right"; H.textBaseline = "middle";
+      for (const r of [0, 3, 7, 11, 15]) H.fillText(String(r + 1), left - 4, top + (r + 0.5) * rh);
+      H.fillText("f", left - 4, top + 16.5 * rh + 3);
+      H.textAlign = "left"; H.textBaseline = "bottom"; H.fillText(L2(`calls → (${n} in total)`, `вызовы → (всего ${n})`), left, sH.h - 2);
+      // numbers
+      $("pCallS").textContent = `${Math.min(ci + 1, n)} / ${n}`; $("pStep").textContent = done ? "–" : `${cur.k} · ${cur.s + 1}/${st}`; $("pT").textContent = done ? TT.toFixed(2) : cur.t.toFixed(2);
+      const what = !P.rk ? L2("Euler uses this answer directly", "Эйлер использует этот ответ напрямую")
+        : [L2("stage 1: at the start of the step, on the path", "стадия 1: в начале шага, на пути"), L2("stage 2: at a trial point halfway, built from stage 1", "стадия 2: в пробной точке посередине, построенной по стадии 1"), L2("stage 3: halfway again, now built from stage 2", "стадия 3: снова посередине, теперь по стадии 2"), L2("stage 4: at the end of the step, built from stage 3", "стадия 4: в конце шага, по стадии 3")][cur.s];
+      $("pRead").innerHTML = done
+        ? `<div>${L2("Finished", "Готово")}: z(4) = <b>${fmt(P.path.at(-1), 3)}</b>, ${L2("exact", "точно")} ${fmt(e.ex(TT, Z0(), A()), 3)}. ${L2(`The network was called ${n} times, with the same 49 weights every time.`, `Сеть вызвана ${n} раз, каждый раз с теми же 49 весами.`)}</div>`
+        : `<div><b>${L2("input", "вход")}</b> z = ${fmt(cur.z, 3)} &nbsp;→&nbsp; <b>${L2("output", "выход")}</b> f<sub>θ</sub>(z) = <span class="m">${fmt(cur.o, 3)}</span></div><div class="cap">${what}</div>`
+          + (P.rk && cur.s === 3 ? `<div>${L2("Step result", "Итог шага")}: z<sub>${cur.k + 1}</sub> = z<sub>${cur.k}</sub> + h·(k1 + 2k2 + 2k3 + k4)/6 = <b>${fmt(P.path[cur.k + 1], 3)}</b></div>` : "")
+          + (!P.rk ? `<div>z<sub>${cur.k + 1}</sub> = ${fmt(cur.z, 3)} + ${fmt(P.hh, 2)}·${cur.o < 0 ? `(−${fmt(-cur.o, 3)})` : fmt(cur.o, 3)} = <b>${fmt(P.path[cur.k + 1], 3)}</b></div>` : "");
+    }
+    function pNet(z, hid, out, done) {
+      const P = net.p, W = 420, H = 300, xs = [70, 210, 350], ny = (j) => 12 + ((H - 60) * (j + 0.5)) / 16, yc = 12 + (H - 60) / 2;
+      let mx = 1e-9; for (let j = 0; j < 16; j++) mx = Math.max(mx, Math.abs(P[j]), Math.abs(P[32 + j]));
+      const e = [], ed = (x0, y0, x1, y1, w) => e.push(`<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="${w > 0 ? COL.c0 : COL.c1}" stroke-opacity="${(0.15 + (0.75 * Math.abs(w)) / mx).toFixed(2)}" stroke-width="${(0.6 + (1.8 * Math.abs(w)) / mx).toFixed(2)}"/>`);
+      for (let j = 0; j < 16; j++) { ed(xs[0], yc, xs[1], ny(j), P[j]); ed(xs[1], ny(j), xs[2], yc, P[32 + j]); }
+      const nodes = hid ? [...Array(16).keys()].map((j) => `<circle cx="${xs[1]}" cy="${ny(j).toFixed(1)}" r="6.5" fill="${mix(COL.bg, hid[j] > 0 ? COL.c0 : COL.c1, Math.min(1, Math.abs(hid[j])))}" stroke="${COL.ink2}" stroke-width="0.8"><title>tanh = ${fmt(hid[j], 2)}</title></circle><text x="${xs[1] + 12}" y="${(ny(j) + 4).toFixed(1)}" class="u">${j + 1}</text>`).join("") : "";
+      const io = (x, name, val, anch) => `<circle cx="${x}" cy="${yc}" r="10" fill="${COL.bg}" stroke="${COL.ink}" stroke-width="1.5"/><text x="${anch === "end" ? x - 15 : x + 15}" y="${yc - 6}" text-anchor="${anch}" class="t">${name}</text><text x="${anch === "end" ? x - 15 : x + 15}" y="${yc + 13}" text-anchor="${anch}" class="v">${fmt(val, 3)}</text>`;
+      $("pNet").innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(L2("Network diagram for the current call", "Схема сети для текущего вызова"))}" style="opacity:${done ? 0.55 : 1}"><style>.t{font:700 15px Overpass,system-ui,sans-serif;fill:${COL.ink}}.v{font:14px Overpass,system-ui,sans-serif;fill:${COL.ink2}}.u{font:11px Overpass,system-ui,sans-serif;fill:${COL.ink2};paint-order:stroke;stroke:${COL.panel};stroke-width:3px}</style>${e.join("")}${nodes}${io(xs[0], "z", z, "end")}${io(xs[2], "dz/dt", out, "start")}<text x="${xs[1]}" y="${H - 22}" text-anchor="middle" class="t">${esc(L2("16 tanh units, called at every step", "16 нейронов tanh, вызов на каждом шаге"))}</text><text x="${xs[1]}" y="${H - 4}" text-anchor="middle" class="v">${esc(L2("same weights at every call", "одни и те же веса при каждом вызове"))}</text></svg>`;
+    }
+    const pBtn = () => { $("pPlay").textContent = tr(pPlaying ? "Pause" : "Play"); };
+    const pGo = (d) => { const c = $("pCall"); c.value = Math.max(0, Math.min(+c.max, +c.value + d)); $("pCallO").textContent = c.value; drawP(); };
+    on("pPlay", () => { if (!pPlaying && +$("pCall").value >= +$("pCall").max) $("pCall").value = 0; pPlaying = !pPlaying; pAcc = 0; pBtn(); drawP(); }, "click");
+    on("pPrev", () => { pPlaying = false; pBtn(); pGo(-1); }, "click"); on("pNext", () => { pPlaying = false; pBtn(); pGo(1); }, "click");
+    on("pSolver", () => { pClamp(); drawP(); }); on("pTrial", () => drawP()); on("pExact", () => drawP());
+    onFrame($("pS"), (dt) => { if (!pPlaying) return; pAcc += dt * pSpeed(); if (pAcc >= 1 || reduce) { pAcc = 0; pGo(1); if (+$("pCall").value >= +$("pCall").max) { pPlaying = false; pBtn(); } } });
+    window.addEventListener("langchange", pBtn); pBtn();
     trainBtn(); cells(); setEq();
   }
 

@@ -30,7 +30,8 @@ pre{overflow-x:auto;background:var(--panel);border:1px solid var(--rule);border-
 .codehead{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;margin-top:8px}
 .insp{font-size:14px;line-height:1.65;padding:2px 4px 8px;font-variant-numeric:tabular-nums}.insp b{font-weight:800}.insp .m{color:var(--node);font-weight:700}
 .chart .net svg{width:100%;height:auto;max-height:420px;display:block;overflow:visible}
-.map.wide canvas{aspect-ratio:4/3}.map.flat canvas{aspect-ratio:3/1}
+.map.wide canvas{aspect-ratio:4/3}.map.wide2 canvas{aspect-ratio:2/1}
+.heat{width:100%;aspect-ratio:6/5;display:block}.map.flat canvas{aspect-ratio:3/1}
 h4.fig{font-size:clamp(18px,2vw,22px);font-weight:800;margin:34px 0 6px}
 table.par{margin:14px 0 22px}
 table.par td:first-child{width:11em}
@@ -253,6 +254,34 @@ ul.refs{padding-left:1.2em;max-width:80ch}ul.refs li{margin:6px 0}
       <tr><td data-t="what.80" data-l=""><b>In the repository</b></td><td data-t="what.81" data-l="Classic ODE">the Kuramoto term: a coupling formula with fitted constants</td><td data-t="what.82" data-l="Neural ODE">the attention weights and the GRAND diffusion: the learned part of the same right-hand side</td></tr>
     </tbody>
   </table>
+
+  <h4 class="fig" data-t="what.90">Inside one solve: every call of the network, step by step</h4>
+  <p data-t="what.91">This figure puts the two previous ones together. It replays one solve of the Neural ODE above (the same trained network, the same start z(0)) one network call at a time. The top plot is the time series being built step by step; the diagram is the 16 tanh units at the current call; the heat map keeps a column for every call made so far, so you can see the whole history of the hidden layer along the path.</p>
+  <div class="demo">
+    <div class="pic">
+      <div class="map wide2"><canvas id="pS" aria-label="Time series built one solver step at a time"></canvas><span class="tag" id="pTagS"></span></div>
+      <div class="two">
+        <div class="chart"><div class="lg"><b class="lgt" id="pNetT"></b></div><div id="pNet" class="net"></div></div>
+        <div class="chart"><div class="lg"><b class="lgt" data-t="what.92">Every call so far: 16 units (rows) × calls (columns)</b></div><canvas id="pH" class="heat" aria-label="Heat map of hidden-unit activations for each network call"></canvas></div>
+      </div>
+    </div>
+    <div class="ctl">
+      <div class="row"><label for="pSolver" data-t="what.20">Solver</label><select id="pSolver"><option value="euler" data-t="what.21">Euler: 1 network call per step</option><option value="rk4" selected data-t="what.22">RK4: 4 network calls per step</option></select></div>
+      <div class="row"><label for="pN" data-t="what.23">Solver steps</label><output id="pNO"></output><input id="pN" type="range" min="2" max="16" step="1" value="5"></div>
+      <div class="row"><label for="pCall" data-t="what.93">Network call</label><output id="pCallO"></output><input id="pCall" type="range" min="0" max="20" step="1" value="6"></div>
+      <div class="row"><label for="pSpeed" data-t="what.94">Playback speed, calls per second</label><output id="pSpeedO"></output><input id="pSpeed" type="range" min="1" max="10" step="1" value="3"></div>
+      <label class="chk"><input id="pTrial" type="checkbox" checked> <span data-t="what.95">Show the trial points of the current step</span></label>
+      <label class="chk"><input id="pExact" type="checkbox"> <span data-t="what.60">Show the exact solution</span></label>
+      <div class="btns"><button id="pPrev" class="sec" data-t="what.96">◀ Previous call</button><button id="pPlay">Play</button><button id="pNext" class="sec" data-t="what.97">Next call ▶</button></div>
+      <div class="stats">
+        <div class="stat n"><b id="pCallS">–</b><span data-t="what.98">network call / all calls (NFE)</span></div>
+        <div class="stat"><b id="pStep">–</b><span data-t="what.99">solver step k · stage</span></div>
+        <div class="stat"><b id="pT">–</b><span data-t="what.100">time of this call</span></div>
+      </div>
+      <div id="pRead" class="insp"></div>
+      <p class="cap" data-t="what.101">How to read it. Each column of the heat map is one call; its 16 cells are the same 16 units as in the diagram (blue positive, brown negative), and the bottom row is the output dz/dt. With RK4 the columns come in groups of four: the network is asked at the start of the step, twice at the midpoint and once at the end, and only the weighted mean of the four answers moves the path. Columns change smoothly because z changes smoothly, and the weights never change during a solve; only training changes them.</p>
+    </div>
+  </div>
 
   <h3 data-t="what.35">The whole forward pass, in code</h3>
   <div class="codehead"><span class="cap" data-t="what.36">PyTorch, Euler steps. The repository's <code>integrate()</code> does the same with RK4.</span><button id="wCopy" class="sec" data-t="what.37">Copy</button></div>

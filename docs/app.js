@@ -368,6 +368,100 @@
     trainBtn(); syncK(); reset(true);
   }
 
+  /* =================== CLASSIC ODE vs NEURAL ODE: same solver, different right-hand side =================== */
+  {
+    const TT = 4, NTR = 20, dTr = Array(NTR).fill(TT / NTR);
+    const EQ = {
+      decay: { f: (z, a) => -a * z, ex: (t, z0, a) => z0 * Math.exp(-a * t), z: [-2, 2], z0: 1.8, a: 0.8, y: [-2.2, 2.2], txt: (a) => `−${fmt(a, 2)}·z` },
+      logistic: { f: (z, a) => a * z * (1 - z), ex: (t, z0, a) => 1 / (1 + (1 / z0 - 1) * Math.exp(-a * t)), z: [0.02, 1.6], z0: 0.1, a: 1.5, y: [-0.1, 1.7], txt: (a) => `${fmt(a, 2)}·z·(1 − z)` },
+      sine: { f: (z, a) => a * Math.sin(z), ex: (t, z0, a) => 2 * Math.atan(Math.tan(z0 / 2) * Math.exp(a * t)), z: [0.1, 3], z0: 0.3, a: 1, y: [-0.1, 3.4], txt: (a) => `${fmt(a, 2)}·sin z` },
+    };
+    let net, it = 0, running = false, data = null;
+    const eq = () => EQ[val("oEq")], A = bind("oA", (v) => v.toFixed(1), () => { collect(); draw(); }), Z0 = bind("oZ0", (v) => v.toFixed(2), () => draw());
+    const N = bind("oN", (v) => v, () => { $("oK").max = N(); if (+$("oK").value > N()) $("oK").value = N(); $("oKO").textContent = $("oK").value; draw(); });
+    const K = bind("oK", (v) => v, () => draw());
+    const m = () => val("oSolver"), h = () => TT / N();
+    function collect() { // observations of the true process from the current start
+      const e = eq(), z0 = Z0(), a = A();
+      data = { z0, obs: [...Array(NTR + 1).keys()].filter((i) => i % 2 === 0).map((i) => [i, e.ex((i * TT) / NTR, z0, a)]) };
+      const zs = data.obs.map((o) => o[1]); data.lo = Math.min(...zs); data.hi = Math.max(...zs);
+      net = new NE.Net([1, 16, 1], { seed: 5, zeroLast: 0.3 }); it = 0; for (let i = 0; i < 400; i++) trainStep();
+    }
+    function trainStep() {
+      const fw = NE.odeForward(net, [data.z0], dTr, "rk4"), gs = {}, n = data.obs.length;
+      for (const [i, y] of data.obs) gs[i] = [(2 * (fw.states[i][0] - y)) / n];
+      NE.odeBackward(net, fw, dTr, "rk4", gs); net.adam(0.02 / (1 + it / 400)); it++;
+    }
+    const fC = (z) => eq().f(z, A()), fN = (z) => net.out([z])[0];
+    function solveWith(f, z0) { // the one solver both panels share
+      const n = N(), hh = h(), zs = [z0], first = [];
+      for (let k = 0; k < n; k++) {
+        const z = zs[k], k1 = f(z); first.push(k1);
+        if (m() === "euler") zs.push(z + hh * k1);
+        else { const k2 = f(z + (hh / 2) * k1), k3 = f(z + (hh / 2) * k2), k4 = f(z + hh * k3); zs.push(z + (hh / 6) * (k1 + 2 * k2 + 2 * k3 + k4)); }
+      }
+      return { zs, first };
+    }
+    const sC = canvas($("oC1"), draw), sN = canvas($("oC2"), draw), sF = canvas($("oF"), draw);
+    function axes(st, v, xl, yl) {
+      const c = st.ctx; c.strokeStyle = rgba(COL.ink, 0.25); c.lineWidth = 1; c.beginPath();
+      c.moveTo(X(st, v, v.x0 + 0.0001), Y(st, v, 0)); c.lineTo(st.w, Y(st, v, 0)); c.stroke();
+      c.font = "12px Overpass, system-ui, sans-serif"; c.fillStyle = COL.ink2; c.textBaseline = "top";
+      for (const t of xl) { c.textAlign = "center"; c.fillText(String(t), X(st, v, t), st.h - 16); c.fillRect(X(st, v, t), st.h - 20, 1, 4); }
+      c.textBaseline = "middle"; for (const y of yl) { c.textAlign = "left"; c.fillText(String(y), 4, Y(st, v, y)); }
+    }
+    function timePanel(st, f, col, isN) {
+      st.fit(); const e = eq(), pad = (e.y[1] - e.y[0]) * 0.08, v = view(-0.45, TT + 0.15, e.y[0] - pad, e.y[1] + pad + (e.y[1] - e.y[0]) * 0.2), z0 = Z0();
+      bg(st); const ticks = e.y[1] > 3 ? [0, 1, 2, 3] : e.y[0] < -1 ? [-2, -1, 0, 1, 2] : [0, 0.5, 1, 1.5];
+      axes(st, v, [0, 1, 2, 3, 4], ticks);
+      if (isN) { const c = st.ctx; c.fillStyle = rgba(COL.c1, 0.1); c.fillRect(0, Y(st, v, data.hi), st.w, Math.max(1, Y(st, v, data.lo) - Y(st, v, data.hi))); }
+      if (chk("oExact")) path(st, v, [...Array(81).keys()].map((i) => [(i * TT) / 80, e.ex((i * TT) / 80, z0, A())]), COL.ink, 1.8, [5, 5], 0.8);
+      if (isN) for (const [i, y] of data.obs) cross(st, v, [(i * TT) / NTR, y], COL.c1, 4);
+      const { zs, first } = solveWith(f, z0), hh = h(), k = Math.min(K(), N()), pts = zs.map((z, i) => [i * hh, z]);
+      if (chk("oSlope")) for (let i = 0; i < N(); i++) path(st, v, [[i * hh, zs[i]], [(i + 1) * hh, zs[i] + hh * first[i]]], COL.ink, i === k ? 2.5 : 1.3, null, i === k ? 0.95 : 0.35);
+      path(st, v, pts, col, 2.5);
+      pts.forEach((p, i) => dot(st, v, p, col, i === k ? 6 : 3.5, i === k));
+      return { zs, first, err: Math.abs(zs[N()] - e.ex(TT, z0, A())) };
+    }
+    function draw() {
+      if (!net) return;
+      const e = eq(), C = timePanel(sC, fC, COL.s1, false), M = timePanel(sN, fN, COL.node, true), k = Math.min(K(), N());
+      // right-hand side: the whole model is this one curve
+      sF.fit(); const z0 = e.z[0] - 0.1, z1 = e.z[1] + 0.1, grid = [...Array(121).keys()].map((i) => z0 + ((z1 - z0) * i) / 120);
+      const fv = grid.map((z) => fC(z)), gv = grid.map((z) => fN(z)), lo = Math.min(...fv, ...gv, -0.2), hi = Math.max(...fv, ...gv, 0.2), pd = (hi - lo) * 0.12;
+      const v = view(z0 - (z1 - z0) * 0.08, z1, lo - pd, hi + pd + (hi - lo) * 0.25), c = sF.ctx; bg(sF);
+      c.fillStyle = rgba(COL.c1, 0.12); c.fillRect(X(sF, v, data.lo), 0, Math.max(2, X(sF, v, data.hi) - X(sF, v, data.lo)), sF.h);
+      c.strokeStyle = rgba(COL.ink, 0.25); c.lineWidth = 1; c.beginPath(); c.moveTo(0, Y(sF, v, 0)); c.lineTo(sF.w, Y(sF, v, 0)); c.stroke();
+      path(sF, v, grid.map((z, i) => [z, fv[i]]), COL.s1, 2.5); path(sF, v, grid.map((z, i) => [z, gv[i]]), COL.node, 2.5);
+      if (k < N()) { dot(sF, v, [C.zs[k], C.first[k]], COL.s1, 5); dot(sF, v, [M.zs[k], M.first[k]], COL.node, 5); }
+      c.font = "12px Overpass, system-ui, sans-serif"; c.fillStyle = COL.ink2; c.textAlign = "center"; c.textBaseline = "top";
+      for (let t = Math.ceil(z0 * 2) / 2; t <= z1; t += 0.5) c.fillText(String(t), X(sF, v, t), sF.h - 16);
+      $("oTag1").textContent = L2(`Classic: dz/dt = ${e.txt(A())}`, `Классика: dz/dt = ${e.txt(A())}`);
+      $("oTag2").textContent = L2("Neural ODE: dz/dt = f_θ(z), learned from ×", "Neural ODE: dz/dt = f_θ(z), выучена по ×");
+      $("oTagF").textContent = L2("right-hand side vs z: blue written by hand, magenta learned; band = where data was", "правая часть от z: синяя — написана, пурпурная — выучена; полоса — где были данные");
+      $("oErrC").textContent = fmt(C.err, 3); $("oErrN").textContent = fmt(M.err, 3); $("oIt").textContent = it;
+      const hh = h(), pn = (x) => (x < 0 ? `(−${fmt(-x, 3)})` : fmt(x, 3)), row = (name, fx, Z, col) => k < N()
+        ? `<div><b style="color:${col}">${name}</b>: ${fx} = ${fmt(Z.first[k], 3)}; &nbsp;z<sub>${k + 1}</sub> = ${fmt(Z.zs[k], 3)} + ${fmt(hh, 3)}·${m() === "rk4" ? L2("slope", "наклон") : pn(Z.first[k])} = <b>${fmt(Z.zs[k + 1], 3)}</b></div>`
+        : `<div><b style="color:${col}">${name}</b>: z(4) = <b>${fmt(Z.zs[k], 3)}</b>, ${L2("exact", "точно")} ${fmt(e.ex(TT, Z0(), A()), 3)}</div>`;
+      $("oRead").innerHTML = `<div class="cap">k = ${k}, t<sub>k</sub> = ${(k * hh).toFixed(2)}, z<sub>k</sub> ${L2("on the left", "слева")} = ${fmt(C.zs[k], 3)}, ${L2("on the right", "справа")} = ${fmt(M.zs[k], 3)}</div>`
+        + row(L2("Classic", "Классика"), `f(z<sub>${k}</sub>) = ${e.txt(A()).replace(/z/g, `z<sub>${k}</sub>`)}`, C, COL.s1)
+        + row("Neural ODE", `f<sub>θ</sub>(z<sub>${k}</sub>) = ${L2("network output", "выход сети")}`, M, COL.node)
+        + (Math.abs(Z0() - data.z0) > 1e-9 ? `<div class="cap">${L2(`The network was trained on the path from z(0) = ${fmt(data.z0, 2)}; this start is new to it.`, `Сеть обучена на пути из z(0) = ${fmt(data.z0, 2)}; это начало для неё новое.`)}</div>` : "");
+    }
+    function setEq() {
+      const e = eq(), z = $("oZ0"), a = $("oA"); z.min = e.z[0]; z.max = e.z[1]; z.value = e.z0; a.value = e.a;
+      $("oZ0O").textContent = (+z.value).toFixed(2); $("oAO").textContent = (+a.value).toFixed(1); collect(); draw();
+    }
+    const trainBtn = () => { $("oTrain").textContent = tr(running ? "Pause" : "Train"); };
+    on("oEq", setEq); on("oSolver", () => draw()); on("oSlope", () => draw()); on("oExact", () => draw());
+    on("oTrain", () => { running = !running; trainBtn(); }, "click");
+    on("oRetrain", () => { running = false; trainBtn(); collect(); draw(); }, "click");
+    onFrame($("oC2"), () => { if (running) { for (let i = 0; i < 5; i++) trainStep(); draw(); } });
+    const cells = () => { for (const td of document.querySelectorAll("table.par td[data-l]")) { const i = td.cellIndex; td.dataset.l = i === 1 ? tr("Classic ODE") : i === 2 ? "Neural ODE" : ""; } };
+    window.addEventListener("langchange", () => { trainBtn(); cells(); });
+    trainBtn(); cells(); setEq();
+  }
+
   /* =================== REPOSITORY: Kuramoto on the 14 x 5 graph =================== */
   {
     const CH = ["AF3", "F7", "F3", "FC5", "T7", "P7", "O1", "O2", "P8", "T8", "FC6", "F4", "F8", "AF4"];

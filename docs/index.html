@@ -30,6 +30,11 @@ pre{overflow-x:auto;background:var(--panel);border:1px solid var(--rule);border-
 .codehead{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;margin-top:8px}
 .insp{font-size:14px;line-height:1.65;padding:2px 4px 8px;font-variant-numeric:tabular-nums}.insp b{font-weight:800}.insp .m{color:var(--node);font-weight:700}
 .chart .net svg{width:100%;height:auto;max-height:420px;display:block;overflow:visible}
+.map.wide canvas{aspect-ratio:4/3}.map.flat canvas{aspect-ratio:3/1}
+h4.fig{font-size:clamp(18px,2vw,22px);font-weight:800;margin:34px 0 6px}
+table.par{margin:14px 0 22px}
+table.par td:first-child{width:11em}
+@media(max-width:600px){table.par td:first-child{padding-inline-start:0;width:auto;padding-top:6px}table.par td:first-child::before{display:none}}
 .explain{margin:0 0 14px;padding-left:1.3em;font-size:15px;line-height:1.55}.explain li{margin:0 0 8px}
 .crow{display:grid;grid-template-columns:5.2em minmax(0,1fr) 3.4em;gap:6px;align-items:center;font-size:13px;margin:3px 0;font-variant-numeric:tabular-nums}
 .crow div{height:10px}.crow i{display:block;height:100%;border-radius:0 3px 3px 0}.crow span:last-child{text-align:right}.crow.tot{border-top:1px solid var(--rule);padding-top:4px;font-weight:800}
@@ -207,6 +212,47 @@ ul.refs{padding-left:1.2em;max-width:80ch}ul.refs li{margin:6px 0}
       <p class="cap" data-t="what.48">Each bar is one hidden unit’s share: its activation times the weight of the edge to that output. The five largest are listed; the rest and the bias complete the sum. With RK4 the solver calls this network four times inside each step (at z<sub>k</sub> and at three trial points); the diagram shows the first call. At k = N the path is finished and that velocity is not used.</p>
     </div>
   </div>
+
+  <h4 class="fig" data-t="what.50">Same solver, different f: a classic ODE next to a Neural ODE</h4>
+  <p data-t="what.51">A Neural ODE is solved exactly like an ODE from a textbook. The only difference is where the right-hand side comes from. On the left you write f yourself, for example dz/dt = −a·z for radioactive decay. On the right nobody writes f: a network f<sub>θ</sub> (1 → 16 → 1) only sees the observed points (×) of the same process and has to discover a velocity rule that reproduces them. Both panels then use the same solver, with the same steps.</p>
+  <div class="demo">
+    <div class="pic">
+      <div class="two">
+        <div class="map wide"><canvas id="oC1" aria-label="Classic ODE solved step by step"></canvas><span class="tag" id="oTag1"></span></div>
+        <div class="map wide"><canvas id="oC2" aria-label="Neural ODE fitted to observations and solved step by step"></canvas><span class="tag" id="oTag2"></span></div>
+      </div>
+      <div class="map flat"><canvas id="oF" aria-label="Right-hand side f(z) written by hand and learned by the network"></canvas><span class="tag" id="oTagF"></span></div>
+      <div class="chart"><div class="lg"><b class="lgt" data-t="what.52">The same solver step k on both sides</b></div><div id="oRead" class="insp"></div></div>
+    </div>
+    <div class="ctl">
+      <div class="row"><label for="oEq" data-t="what.53">Equation (the “physics”)</label><select id="oEq"><option value="decay" selected data-t="what.54">Decay: dz/dt = −a·z</option><option value="logistic" data-t="what.55">Logistic growth: dz/dt = a·z·(1 − z)</option><option value="sine" data-t="what.56">Pendulum-like: dz/dt = a·sin z</option></select></div>
+      <div class="row"><label for="oA" data-t="what.57">Rate a</label><output id="oAO"></output><input id="oA" type="range" min="0.3" max="2" step="0.1" value="0.8"></div>
+      <div class="row"><label for="oZ0" data-t="what.58">Start z(0)</label><output id="oZ0O"></output><input id="oZ0" type="range" min="-2" max="2" step="0.05" value="1.8"></div>
+      <div class="row"><label for="oSolver" data-t="what.20">Solver</label><select id="oSolver"><option value="euler" selected data-t="what.21">Euler: 1 network call per step</option><option value="rk4" data-t="what.22">RK4: 4 network calls per step</option></select></div>
+      <div class="row"><label for="oN" data-t="what.23">Solver steps</label><output id="oNO"></output><input id="oN" type="range" min="2" max="40" step="1" value="8"></div>
+      <div class="row"><label for="oK" data-t="what.45">Solver step k</label><output id="oKO"></output><input id="oK" type="range" min="0" max="8" step="1" value="2"></div>
+      <label class="chk"><input id="oSlope" type="checkbox" checked> <span data-t="what.59">Show the slope f(z<sub>k</sub>) used at each step</span></label>
+      <label class="chk"><input id="oExact" type="checkbox" checked> <span data-t="what.60">Show the exact solution</span></label>
+      <div class="btns"><button id="oTrain">Train</button><button id="oRetrain" class="sec" data-t="what.61">Retrain on the current z(0)</button></div>
+      <div class="stats">
+        <div class="stat"><b id="oErrC">–</b><span data-t="what.62">classic: error at t = 4</span></div>
+        <div class="stat n"><b id="oErrN">–</b><span data-t="what.63">Neural ODE: error at t = 4</span></div>
+        <div class="stat"><b id="oIt">–</b><span data-t="what.33">training steps so far</span></div>
+      </div>
+      <p class="cap" data-t="what.64">Try three things. (1) Lower the steps with Euler: both panels go wrong in the same way, because the solver is the same. (2) Move z(0) after training: the network was fitted on one path only, so its f<sub>θ</sub> is right where that path went (shaded band below) and only a guess elsewhere. (3) Press Retrain: new observations from the new start, a new f<sub>θ</sub>.</p>
+    </div>
+  </div>
+  <table class="stack par">
+    <thead><tr><th></th><th data-t="what.65">Classic ODE</th><th data-t="what.66">Neural ODE</th></tr></thead>
+    <tbody>
+      <tr><td data-t="what.67" data-l=""><b>Right-hand side</b></td><td data-t="what.68" data-l="Classic ODE">a formula from physics, e.g. −a·z, with one known constant</td><td data-t="what.69" data-l="Neural ODE">a network f<sub>θ</sub>(z) with 49 numbers learned from data</td></tr>
+      <tr><td data-t="what.70" data-l=""><b>What you know</b></td><td data-t="what.71" data-l="Classic ODE">f and the start z(0)</td><td data-t="what.72" data-l="Neural ODE">the start z(0) and observations of z(t)</td></tr>
+      <tr><td data-t="what.73" data-l=""><b>What you want</b></td><td data-t="what.74" data-l="Classic ODE">the path z(t)</td><td data-t="what.75" data-l="Neural ODE">θ, so that the path through the solver hits the observations</td></tr>
+      <tr><td data-t="what.76" data-l=""><b>One solver step</b></td><td data-l="Classic ODE">z<sub>k+1</sub> = z<sub>k</sub> + h·f(z<sub>k</sub>)</td><td data-l="Neural ODE">z<sub>k+1</sub> = z<sub>k</sub> + h·f<sub>θ</sub>(z<sub>k</sub>)</td></tr>
+      <tr><td data-t="what.77" data-l=""><b>Errors come from</b></td><td data-t="what.78" data-l="Classic ODE">the step size h only</td><td data-t="what.79" data-l="Neural ODE">the step size h, plus how well f<sub>θ</sub> matches the true f, which it only knows where data was seen</td></tr>
+      <tr><td data-t="what.80" data-l=""><b>In the repository</b></td><td data-t="what.81" data-l="Classic ODE">the Kuramoto term: a coupling formula with fitted constants</td><td data-t="what.82" data-l="Neural ODE">the attention weights and the GRAND diffusion: the learned part of the same right-hand side</td></tr>
+    </tbody>
+  </table>
 
   <h3 data-t="what.35">The whole forward pass, in code</h3>
   <div class="codehead"><span class="cap" data-t="what.36">PyTorch, Euler steps. The repository's <code>integrate()</code> does the same with RK4.</span><button id="wCopy" class="sec" data-t="what.37">Copy</button></div>

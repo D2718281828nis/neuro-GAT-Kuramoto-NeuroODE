@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Neural ODE explorer</title>
-<meta name="claude:search" content="An interactive, illustrated guide to Neural ordinary differential equations and to the Kuramoto-graph Neural ODE in the neuro-GAT-Kuramoto-NeuroODE repository. Visitors drag sliders, pick solvers and fields from lists, and toggle checkboxes to watch vector fields, solver steps, the adjoint method and live in-browser training of an MLP against a Neural ODE. It looks like a survey map: pale sea-blue flow fields with brown contour streamlines and magenta trajectory routes. Text switches between English and Russian, and each topic lists related arXiv papers. Also a tutorial, explainer, playground or demo of continuous-depth networks.">
+<meta name="claude:search" content="An interactive, illustrated guide to Neural ordinary differential equations and to the Kuramoto-graph Neural ODE in the neuro-GAT-Kuramoto-NeuroODE repository. Visitors drag sliders, pick solvers and fields from lists, and toggle checkboxes to watch vector fields, solver steps, the adjoint method and live in-browser training of an MLP against a Neural ODE. It looks like a survey map: pale sea-blue flow fields with brown contour streamlines and magenta trajectory routes. It opens by showing what a Neural ODE is: a network that outputs a velocity, followed step by step by a solver. Text switches between English and Russian, and each topic lists related arXiv papers. Also a tutorial, explainer, playground or demo of continuous-depth networks.">
 <meta name="description" content="Interactive guide to Neural ODEs: vector fields, solvers, the adjoint method, MLP vs Neural ODE trained live in the browser, and the Kuramoto-graph Neural ODE of neuro-GAT-Kuramoto-NeuroODE.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -26,7 +26,10 @@ p{margin:0 0 1em;max-width:68ch}
 a{color:var(--route)}
 img,canvas,svg{max-width:100%;display:block}
 code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.92em;overflow-wrap:anywhere}
-pre{overflow-x:auto}
+pre{overflow-x:auto;background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:14px 16px;font-size:14px;line-height:1.5;margin:8px 0 12px}
+.codehead{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;margin-top:8px}
+.insp{font-size:14px;line-height:1.65;padding:2px 4px 8px;font-variant-numeric:tabular-nums}.insp b{font-weight:800}.insp .m{color:var(--node);font-weight:700}
+.net svg{width:100%;height:auto;display:block}
 .band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
 .wrap{max-width:1240px;margin:0 auto}
 .lead{font-size:18px;color:var(--ink2)}
@@ -67,6 +70,7 @@ select{font:inherit;font-size:16px;width:100%;min-height:44px;padding:6px 10px;b
 button{font:inherit;font-weight:700;font-size:15px;min-height:44px;padding:8px 16px;border-radius:4px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);cursor:pointer}
 button.sec{background:transparent;color:var(--ink)}
 :focus-visible{outline:3px solid var(--route);outline-offset:2px}
+.ctl .stats+.cap{margin-top:10px}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin:12px 0 0}
 .stat{border-top:2px solid var(--rule);padding-top:6px}
 .stat b{display:block;font-size:24px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.2}
@@ -77,6 +81,7 @@ button.sec{background:transparent;color:var(--ink)}
 .chart .tip{position:absolute;pointer-events:none;background:var(--bg);border:1px solid var(--rule);border-radius:4px;padding:4px 8px;font-size:13px;display:none;white-space:nowrap;z-index:2}
 .chart .lg{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--ink2);padding:2px 4px 6px}
 .chart .lg span{display:inline-flex;align-items:center;gap:6px}
+.chart .lg .lgt{font-weight:400}
 .chart .lg i{width:16px;height:3px;border-radius:2px;display:inline-block}
 .eq{overflow-x:auto;padding:4px 0;margin:6px 0 14px}
 .steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0;counter-reset:s;margin:20px 0}
@@ -125,6 +130,7 @@ ul.refs{padding-left:1.2em;max-width:80ch}ul.refs li{margin:6px 0}
 </header>
 
 <nav class="scroll" aria-label="Sections">
+  <a data-t="nav.0" href="#what">What is a Neural ODE</a>
   <a data-t="nav.1" href="#repo">The repository idea</a>
   <a data-t="nav.2" href="#resnet">From ResNet to ODE</a>
   <a data-t="nav.3" href="#field">Vector-field playground</a>
@@ -137,6 +143,66 @@ ul.refs{padding-left:1.2em;max-width:80ch}ul.refs li{margin:6px 0}
   <a data-t="nav.10" href="#notebook">Notebook</a>
   <div class="lang" role="radiogroup" aria-label="Language / Язык"><label><input type="radio" name="lang" id="langEn" value="en">EN</label><label><input type="radio" name="lang" id="langRu" value="ru">RU</label></div>
 </nav>
+
+<!-- ============================ 0. WHAT IS A NEURAL ODE ============================ -->
+<section class="band alt" id="what">
+<div class="wrap">
+  <h2 data-t="what.1">What is a Neural ODE? A network that learns how the state moves</h2>
+  <p class="lead" data-t="what.2">An ordinary network maps an input straight to an output through a fixed stack of layers. A Neural ODE learns a <b>velocity</b> instead: given the current state z, a small network f<sub>θ</sub> says which way and how fast z should move. An ODE solver follows those velocities from the input for a time T, and wherever the state ends up is the output.</p>
+  <div class="steps">
+    <div><b data-t="what.3">1 · Ask the network</b><span data-t="what.4">f<sub>θ</sub>(z, t) returns the velocity dz/dt at the current state</span></div>
+    <div><b data-t="what.5">2 · Take a small step</b><span data-t="what.6">the solver moves z a little along it: z ← z + h·f<sub>θ</sub>(z, t)</span></div>
+    <div><b data-t="what.7">3 · Repeat until T</b><span data-t="what.8">the same network is called again at every step; the path plays the role of depth</span></div>
+    <div><b data-t="what.9">4 · Read the end point</b><span data-t="what.10">z(T) is the prediction; the loss on it is backpropagated through every step to update θ</span></div>
+  </div>
+  <div class="eq">$$\frac{dz}{dt}=f_\theta\big(z(t),t\big),\qquad z(0)=x,\qquad \hat y=z(T)=\operatorname{ODESolve}\big(f_\theta,\;x,\;0,\;T\big)$$</div>
+  <h3 data-t="what.11">See it: a Neural ODE learns to carry six points to their targets</h3>
+  <p data-t="what.12">Each numbered dot is an input x and each × with the same number is its target y. The network f<sub>θ</sub> (2 → 16 → 2, 82 parameters) never sees the targets as positions to jump to; it only learns a velocity field (the faint arrows). The magenta paths are what the solver makes of that field. Use the step slider to walk through one forward pass: at every step the same network is asked for a velocity, shown in the diagram and the read-out.</p>
+  <div class="demo">
+    <div class="pic">
+      <div class="map"><canvas id="wC" aria-label="Six inputs flowing along a learned vector field to their targets"></canvas><span class="tag" id="wTag"></span></div>
+      <div class="two">
+        <div class="chart"><div class="lg"><b class="lgt" data-t="what.13">Inside step k for point 1</b></div><div id="wInspect" class="insp"></div></div>
+        <div class="chart"><div class="lg"><b class="lgt" data-t="what.14">The network f<sub>θ</sub> at that moment</b></div><div id="wNet" class="net"></div></div>
+      </div>
+    </div>
+    <div class="ctl">
+      <div class="row"><label for="wTask" data-t="what.15">Task</label><select id="wTask"><option value="rotate" selected data-t="what.16">Rotate by 90°</option><option value="spiral" data-t="what.17">Shrink and turn</option><option value="stretch" data-t="what.18">Stretch sideways</option><option value="gather" data-t="what.19">Gather and lift</option></select></div>
+      <div class="row"><label for="wSolver" data-t="what.20">Solver</label><select id="wSolver"><option value="euler" data-t="what.21">Euler: 1 network call per step</option><option value="rk4" selected data-t="what.22">RK4: 4 network calls per step</option></select></div>
+      <div class="row"><label for="wN" data-t="what.23">Solver steps</label><output id="wNO"></output><input id="wN" type="range" min="1" max="20" step="1" value="6"></div>
+      <div class="row"><label for="wT" data-t="what.24">Integration time T</label><output id="wTO"></output><input id="wT" type="range" min="0.5" max="3" step="0.1" value="1.5"></div>
+      <div class="row"><label for="wK" data-t="what.25">Inspect solver step k</label><output id="wKO"></output><input id="wK" type="range" min="0" max="6" step="1" value="2"></div>
+      <label class="chk"><input id="wField" type="checkbox" checked> <span data-t="what.26">Show the learned velocity field</span></label>
+      <label class="chk"><input id="wVel" type="checkbox" checked> <span data-t="what.27">Show the velocity the network returns at each step</span></label>
+      <label class="chk"><input id="wAll" type="checkbox" checked> <span data-t="what.28">All six points (otherwise only point 1)</span></label>
+      <div class="btns"><button id="wTrain">Train</button><button id="wPlay" class="sec" data-t="what.29">Play the forward pass</button><button id="wReset" class="sec" data-t="what.30">Reset weights</button></div>
+      <div class="stats">
+        <div class="stat n"><b id="wLoss">–</b><span data-t="what.31">loss: mean squared distance to targets</span></div>
+        <div class="stat"><b id="wNfe">–</b><span data-t="what.32">network calls per forward pass</span></div>
+        <div class="stat"><b id="wIt">–</b><span data-t="what.33">training steps so far</span></div>
+      </div>
+      <p class="cap" data-t="what.34">The page opens with weights already trained for 300 steps. Press Reset weights, then Train, to watch the field form from random weights. Changing the steps or T after training is the test-time dial from the solvers section. Try it: weights trained with RK4 give almost the same answer at 20 steps, while weights trained with Euler at 6 steps miss, because they learned to fit that coarse solver, not the flow.</p>
+    </div>
+  </div>
+  <h3 data-t="what.35">The whole forward pass, in code</h3>
+  <div class="codehead"><span class="cap" data-t="what.36">PyTorch, Euler steps. The repository's <code>integrate()</code> does the same with RK4.</span><button id="wCopy" class="sec" data-t="what.37">Copy</button></div>
+<pre><code id="wCode">import torch
+from torch import nn
+
+f = nn.Sequential(nn.Linear(2, 16), nn.Tanh(), nn.Linear(16, 2))  # f_θ: state -> velocity
+x, y = torch.randn(6, 2), torch.randn(6, 2)                        # inputs and targets
+
+def neural_ode(x, T=1.5, steps=6):
+    z, h = x, T / steps
+    for _ in range(steps):      # the solver loop plays the role of depth
+        z = z + h * f(z)        # ask f_θ for a velocity, move a little
+    return z                    # z(T) is the output
+
+loss = ((neural_ode(x) - y) ** 2).mean()
+loss.backward()                 # gradients flow back through every step</code></pre>
+  <p class="cap" data-t="what.38">Compare with an MLP, which would be <code>y_hat = f(x)</code>: one call, no notion of a path. Everything else on this page builds on these few lines.</p>
+</div>
+</section>
 
 <!-- ============================ 1. REPOSITORY ============================ -->
 <section class="band" id="repo">

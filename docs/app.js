@@ -239,6 +239,118 @@
     onFrame(cv, () => { if (reduce || !v) return; P.step(v, f, 1.4); frame(); });
   }
 
+  /* =================== WHAT IS A NEURAL ODE: six points carried by a learned field =================== */
+  {
+    const cv = $("wC"), NP = 6;
+    const X0 = [...Array(NP)].map((_, k) => { const a = ((15 + 60 * k) * Math.PI) / 180; return [1.6 * Math.cos(a), 1.6 * Math.sin(a)]; });
+    const rot = (p, deg, s = 1) => { const a = (deg * Math.PI) / 180; return [s * (Math.cos(a) * p[0] - Math.sin(a) * p[1]), s * (Math.sin(a) * p[0] + Math.cos(a) * p[1])]; };
+    const TASKS = { rotate: (p) => rot(p, 90), spiral: (p) => rot(p, 120, 0.5), stretch: (p) => [1.6 * p[0], 0.6 * p[1]], gather: (p) => [0.4 * p[0], 0.4 * p[1] + 1] };
+    let net, Yt, it = 0, running = false, loss = NaN, playing = false, playT = 0;
+    const N = bind("wN", (v) => v, () => { syncK(); draw(); }), T = bind("wT", (v) => v.toFixed(1), () => draw());
+    const K = bind("wK", (v) => v, () => draw());
+    const method = () => val("wSolver"), dts = () => Array(N()).fill(T() / N());
+    function syncK() { const k = $("wK"); k.max = N(); if (+k.value > N()) k.value = N(); $("wKO").textContent = k.value; }
+    function trainStep() {
+      const d = dts(), m = method(), n = d.length; let L = 0;
+      for (let i = 0; i < NP; i++) {
+        const fw = NE.odeForward(net, X0[i], d, m), z = fw.states[n], e0 = z[0] - Yt[i][0], e1 = z[1] - Yt[i][1];
+        L += (e0 * e0 + e1 * e1) / NP; NE.odeBackward(net, fw, d, m, { [n]: [(2 * e0) / NP, (2 * e1) / NP] });
+      }
+      net.adam(0.03 / (1 + it / 300)); it++; return L;
+    }
+    function evalLoss() { const d = dts(); let L = 0; for (let i = 0; i < NP; i++) { const z = NE.odeForward(net, X0[i], d, method()).states[d.length]; L += ((z[0] - Yt[i][0]) ** 2 + (z[1] - Yt[i][1]) ** 2) / NP; } return L; }
+    function reset(pre) { net = new NE.Net([2, 16, 2], { seed: 7, zeroLast: 0.3 }); it = 0; Yt = X0.map(TASKS[val("wTask")]); if (pre) for (let i = 0; i < 300; i++) trainStep(); draw(); }
+    const vec = (v) => `(${fmt(v[0], 2)}, ${fmt(v[1], 2)})`;
+
+    let v = null;
+    const st = canvas(cv, draw);
+    function draw() {
+      if (!net) return;
+      st.fit(); v = fitSquare(st, 2.5); bg(st); axesCross(st, v);
+      const f = (t, z) => net.out(z), d = dts(), m = method(), k = Math.min(K(), d.length), h = T() / N();
+      if (chk("wField")) arrows(st, v, f, 19, COL.brown, 0.45);
+      const runs = X0.map((x) => NE.odeForward(net, x, d, m).states), show = chk("wAll") ? [...Array(NP).keys()] : [0];
+      const c = st.ctx;
+      for (const i of show) {
+        const S = runs[i];
+        path(st, v, [S[k], ...S.slice(k + 1)], COL.route, 2, [4, 5], 0.45); // still to come
+        path(st, v, S.slice(0, k + 1), COL.route, 2.5);                       // already travelled
+        for (let s = 1; s < S.length; s++) dot(st, v, S[s], COL.route, s === k ? 0 : 2.5, false);
+        if (chk("wVel") && k < d.length) { // the step the solver is about to take
+          const z = S[k], z1 = S[k + 1], fz = f(0, z), a = [z[0] + h * fz[0], z[1] + h * fz[1]];
+          c.save(); c.strokeStyle = COL.ink; c.fillStyle = COL.ink; c.lineWidth = 2; c.lineCap = "round";
+          const x0 = X(st, v, z[0]), y0 = Y(st, v, z[1]), x1 = X(st, v, a[0]), y1 = Y(st, v, a[1]), L = Math.hypot(x1 - x0, y1 - y0);
+          c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
+          if (L > 4) { const ux = (x1 - x0) / L, uy = (y1 - y0) / L, hx = Math.min(8, L * 0.4); c.beginPath(); c.moveTo(x1, y1); c.lineTo(x1 - ux * hx - uy * hx * 0.5, y1 - uy * hx + ux * hx * 0.5); c.lineTo(x1 - ux * hx + uy * hx * 0.5, y1 - uy * hx - ux * hx * 0.5); c.closePath(); c.fill(); }
+          c.restore();
+          if (m !== "euler") dot(st, v, z1, COL.route, 3, false);
+        }
+      }
+      for (let i = 0; i < NP; i++) { // inputs, targets, numbers
+        cross(st, v, Yt[i], COL.c1, 6);
+        const p = X0[i]; dot(st, v, p, COL.c0, 5);
+        const o = 1.13; label(st, String(i + 1), X(st, v, p[0] * o), Y(st, v, p[1] * o) , COL.ink, "center");
+        label(st, String(i + 1), X(st, v, Yt[i][0]) + 12, Y(st, v, Yt[i][1]) - 11, COL.ink2, "center");
+      }
+      for (const i of show) { const z = runs[i][k]; const x = X(st, v, z[0]), y = Y(st, v, z[1]); c.strokeStyle = COL.route; c.lineWidth = 2.5; c.fillStyle = COL.bg; c.beginPath(); c.arc(x, y, 7, 0, 7); c.fill(); c.stroke(); }
+      loss = evalLoss();
+      $("wLoss").textContent = fmt(loss, 4); $("wNfe").textContent = `${N() * NE.EVALS[m]}`; $("wIt").textContent = it;
+      $("wTag").textContent = `${tr("inputs 1–6 · × targets · magenta: solver paths")} · k = ${k} / ${d.length}, t = ${(k * h).toFixed(2)}`;
+      inspect(runs[0], k, h, m); netSvg(runs[0][Math.min(k, d.length)]);
+    }
+    function inspect(S, k, h, m) {
+      const n = S.length - 1, z = S[k], fz = net.out(z), rows = [];
+      rows.push(`<b>z<sub>${k}</sub></b> = ${vec(z)} <span class="cap">${L2("state at", "состояние в")} t = ${(k * h).toFixed(2)}</span>`);
+      if (k < n) {
+        const z1 = S[k + 1], slope = [(z1[0] - z[0]) / h, (z1[1] - z[1]) / h];
+        rows.push(`<b>f<sub>θ</sub>(z<sub>${k}</sub>)</b> = ${vec(fz)} <span class="cap">${L2("the network’s answer: velocity here", "ответ сети: скорость здесь")}</span>`);
+        if (m === "rk4") rows.push(`<b>${L2("RK4 slope", "наклон RK4")}</b> = ${vec(slope)} <span class="cap">${L2("weighted mean of 4 network calls inside the step", "взвешенное среднее 4 вызовов сети внутри шага")}</span>`);
+        rows.push(`<b>z<sub>${k + 1}</sub></b> = z<sub>${k}</sub> + ${fmt(h, 3)} · ${m === "rk4" ? L2("slope", "наклон") : `f<sub>θ</sub>(z<sub>${k}</sub>)`} = <span class="m">${vec(z1)}</span>`);
+      } else {
+        const y = Yt[0], e = Math.hypot(z[0] - y[0], z[1] - y[1]);
+        rows.push(`<b>${L2("output", "выход")} ŷ = z(T)</b> = <span class="m">${vec(z)}</span>`);
+        rows.push(`<b>${L2("target", "цель")} y</b> = ${vec(y)} <span class="cap">${L2("distance", "расстояние")} ${fmt(e, 3)}</span>`);
+      }
+      $("wInspect").innerHTML = rows.map((r) => `<div>${r}</div>`).join("");
+    }
+    function netSvg(z) {
+      const hs = net.forward(z), P = net.p, W = 300, H = 330, xs = [24, 150, 246], ny = (n, j) => 10 + ((H - 70) * (j + 0.5)) / n;
+      let mx = 1e-9; for (let k = 0; k < 2 * 16 + 16 * 2; k++) mx = Math.max(mx, Math.abs(P[k < 32 ? k : 48 + (k - 32)]));
+      const e = [];
+      const edge = (x0, y0, x1, y1, w) => e.push(`<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="${w > 0 ? COL.c0 : COL.c1}" stroke-opacity="${(0.12 + 0.75 * Math.abs(w) / mx).toFixed(2)}" stroke-width="${(0.6 + 1.6 * Math.abs(w) / mx).toFixed(2)}"/>`);
+      for (let j = 0; j < 16; j++) for (let i = 0; i < 2; i++) edge(xs[0], ny(2, i), xs[1], ny(16, j), P[j * 2 + i]);
+      for (let j = 0; j < 2; j++) for (let i = 0; i < 16; i++) edge(xs[1], ny(16, i), xs[2], ny(2, j), P[48 + j * 16 + i]);
+      const nodes = [];
+      for (let j = 0; j < 16; j++) { const a = hs[1][j]; nodes.push(`<circle cx="${xs[1]}" cy="${ny(16, j).toFixed(1)}" r="6.5" fill="${mix(COL.bg, a > 0 ? COL.c0 : COL.c1, Math.min(1, Math.abs(a)))}" stroke="${COL.ink2}" stroke-width="0.8"><title>tanh = ${fmt(a, 2)}</title></circle>`); }
+      const io = (x, j, name, val, anchor) => `<circle cx="${x}" cy="${ny(2, j)}" r="9" fill="${COL.bg}" stroke="${COL.ink}" stroke-width="1.5"/><text x="${anchor === "end" ? x - 14 : x + 14}" y="${ny(2, j) - 8}" text-anchor="${anchor}" class="t">${name}</text><text x="${anchor === "end" ? x - 14 : x + 14}" y="${ny(2, j) + 12}" text-anchor="${anchor}" class="v">${fmt(val, 2)}</text>`;
+      const out = hs[2];
+      const s = `<svg viewBox="-26 0 ${W + 70} ${H}" role="img" aria-label="${esc(L2("Network diagram of f_theta", "Схема сети f_θ"))}"><style>.t{font:700 15px Overpass,system-ui,sans-serif;fill:${COL.ink}}.v{font:14px Overpass,system-ui,sans-serif;fill:${COL.ink2}}</style>${e.join("")}${nodes.join("")}
+        ${io(xs[0], 0, "z₁", z[0], "end")}${io(xs[0], 1, "z₂", z[1], "end")}${io(xs[2], 0, "dz₁/dt", out[0], "start")}${io(xs[2], 1, "dz₂/dt", out[1], "start")}
+        <text x="${(W + 18) / 2}" y="${H - 30}" text-anchor="middle" class="t">${esc(L2("16 tanh units, called at every step", "16 нейронов tanh, вызов на каждом шаге"))}</text>
+        <text x="${(W + 18) / 2}" y="${H - 10}" text-anchor="middle" class="v">${esc(L2("blue: weight > 0 · brown: weight < 0", "синее: вес > 0 · коричневое: вес < 0"))}</text></svg>`;
+      $("wNet").innerHTML = s;
+    }
+
+    const trainBtn = () => { $("wTrain").textContent = tr(running ? "Pause" : "Train"); };
+    on("wTrain", () => { running = !running; trainBtn(); }, "click");
+    on("wReset", () => { running = false; trainBtn(); reset(false); }, "click");
+    on("wPlay", () => { playing = true; playT = 0; $("wK").value = 0; syncK(); draw(); }, "click");
+    on("wTask", () => reset(true)); on("wSolver", () => draw());
+    for (const id of ["wField", "wVel", "wAll"]) on(id, () => draw());
+    on("wCopy", () => {
+      const b = $("wCopy");
+      navigator.clipboard.writeText($("wCode").textContent).then(() => { b.textContent = tr("Copied"); setTimeout(() => { b.textContent = tr("Copy"); }, 1500); }).catch(() => { const r = document.createRange(); r.selectNodeContents($("wCode")); const s = getSelection(); s.removeAllRanges(); s.addRange(r); });
+    }, "click");
+    onFrame(cv, (dt) => {
+      let dirty = false;
+      if (running) { for (let i = 0; i < 3; i++) trainStep(); dirty = true; }
+      if (playing) { playT += dt; if (playT > (reduce ? 0 : 0.55)) { playT = 0; const k = $("wK"); if (+k.value < N()) { k.value = +k.value + 1; $("wKO").textContent = k.value; } else playing = false; dirty = true; } }
+      if (dirty) draw();
+    });
+    window.addEventListener("langchange", () => { trainBtn(); $("wCopy").textContent = tr("Copy"); });
+    trainBtn(); syncK(); reset(true);
+  }
+
   /* =================== REPOSITORY: Kuramoto on the 14 x 5 graph =================== */
   {
     const CH = ["AF3", "F7", "F3", "FC5", "T7", "P7", "O1", "O2", "P8", "T8", "FC6", "F4", "F8", "AF4"];

@@ -29,7 +29,10 @@ code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.92em;overflow-
 pre{overflow-x:auto;background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:14px 16px;font-size:14px;line-height:1.5;margin:8px 0 12px}
 .codehead{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;margin-top:8px}
 .insp{font-size:14px;line-height:1.65;padding:2px 4px 8px;font-variant-numeric:tabular-nums}.insp b{font-weight:800}.insp .m{color:var(--node);font-weight:700}
-.net svg{width:100%;height:auto;display:block}
+.chart .net svg{width:100%;height:auto;max-height:420px;display:block;overflow:visible}
+.explain{margin:0 0 14px;padding-left:1.3em;font-size:15px;line-height:1.55}.explain li{margin:0 0 8px}
+.crow{display:grid;grid-template-columns:5.2em minmax(0,1fr) 3.4em;gap:6px;align-items:center;font-size:13px;margin:3px 0;font-variant-numeric:tabular-nums}
+.crow div{height:10px}.crow i{display:block;height:100%;border-radius:0 3px 3px 0}.crow span:last-child{text-align:right}.crow.tot{border-top:1px solid var(--rule);padding-top:4px;font-weight:800}
 .band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
 .wrap{max-width:1240px;margin:0 auto}
 .lead{font-size:18px;color:var(--ink2)}
@@ -161,10 +164,7 @@ ul.refs{padding-left:1.2em;max-width:80ch}ul.refs li{margin:6px 0}
   <div class="demo">
     <div class="pic">
       <div class="map"><canvas id="wC" aria-label="Six inputs flowing along a learned vector field to their targets"></canvas><span class="tag" id="wTag"></span></div>
-      <div class="two">
-        <div class="chart"><div class="lg"><b class="lgt" data-t="what.13">Inside step k for point 1</b></div><div id="wInspect" class="insp"></div></div>
-        <div class="chart"><div class="lg"><b class="lgt" data-t="what.14">The network f<sub>θ</sub> at that moment</b></div><div id="wNet" class="net"></div></div>
-      </div>
+      <div class="chart"><div class="lg"><b class="lgt" data-t="what.13">Inside solver step k for the inspected point</b></div><div id="wInspect" class="insp"></div></div>
     </div>
     <div class="ctl">
       <div class="row"><label for="wTask" data-t="what.15">Task</label><select id="wTask"><option value="rotate" selected data-t="what.16">Rotate by 90°</option><option value="spiral" data-t="what.17">Shrink and turn</option><option value="stretch" data-t="what.18">Stretch sideways</option><option value="gather" data-t="what.19">Gather and lift</option></select></div>
@@ -172,9 +172,10 @@ ul.refs{padding-left:1.2em;max-width:80ch}ul.refs li{margin:6px 0}
       <div class="row"><label for="wN" data-t="what.23">Solver steps</label><output id="wNO"></output><input id="wN" type="range" min="1" max="20" step="1" value="6"></div>
       <div class="row"><label for="wT" data-t="what.24">Integration time T</label><output id="wTO"></output><input id="wT" type="range" min="0.5" max="3" step="0.1" value="1.5"></div>
       <div class="row"><label for="wK" data-t="what.25">Inspect solver step k</label><output id="wKO"></output><input id="wK" type="range" min="0" max="6" step="1" value="2"></div>
+      <div class="row"><label for="wP" data-t="what.39">Point to inspect</label><select id="wP"><option value="0" selected>1</option><option value="1">2</option><option value="2">3</option><option value="3">4</option><option value="4">5</option><option value="5">6</option></select></div>
       <label class="chk"><input id="wField" type="checkbox" checked> <span data-t="what.26">Show the learned velocity field</span></label>
       <label class="chk"><input id="wVel" type="checkbox" checked> <span data-t="what.27">Show the velocity the network returns at each step</span></label>
-      <label class="chk"><input id="wAll" type="checkbox" checked> <span data-t="what.28">All six points (otherwise only point 1)</span></label>
+      <label class="chk"><input id="wAll" type="checkbox" checked> <span data-t="what.28">All six points (otherwise only the inspected one)</span></label>
       <div class="btns"><button id="wTrain">Train</button><button id="wPlay" class="sec" data-t="what.29">Play the forward pass</button><button id="wReset" class="sec" data-t="what.30">Reset weights</button></div>
       <div class="stats">
         <div class="stat n"><b id="wLoss">–</b><span data-t="what.31">loss: mean squared distance to targets</span></div>
@@ -184,6 +185,29 @@ ul.refs{padding-left:1.2em;max-width:80ch}ul.refs li{margin:6px 0}
       <p class="cap" data-t="what.34">The page opens with weights already trained for 300 steps. Press Reset weights, then Train, to watch the field form from random weights. Changing the steps or T after training is the test-time dial from the solvers section. Try it: weights trained with RK4 give almost the same answer at 20 steps, while weights trained with Euler at 6 steps miss, because they learned to fit that coarse solver, not the flow.</p>
     </div>
   </div>
+  <h3 data-t="what.14">The network f<sub>θ</sub> at that moment</h3>
+  <p data-t="what.40">The solver never looks inside f<sub>θ</sub>: it hands over a state and gets back a velocity. This diagram opens the box for the inspected point at solver step k. It is an ordinary two-layer perceptron; what makes it a Neural ODE is only how its output is used.</p>
+  <div class="eq">$$h=\tanh\!\big(W_1 z+b_1\big),\qquad f_\theta(z)=W_2\,h+b_2,\qquad \theta=\{W_1,b_1,W_2,b_2\}:\;32+16+32+2=82$$</div>
+  <div class="demo">
+    <div class="pic">
+      <div class="chart"><div class="lg"><b class="lgt" id="wNetTitle"></b></div><div id="wNet" class="net"></div></div>
+      <div class="row"><label for="wK2" data-t="what.45">Solver step k</label><output id="wK2O"></output><input id="wK2" type="range" min="0" max="6" step="1" value="2"></div>
+      <div class="two">
+        <div class="chart"><div class="lg"><b class="lgt" data-t="what.46">Where dz₁/dt comes from</b></div><div id="wC1"></div></div>
+        <div class="chart"><div class="lg"><b class="lgt" data-t="what.47">Where dz₂/dt comes from</b></div><div id="wC2"></div></div>
+      </div>
+    </div>
+    <div class="ctl">
+      <ol class="explain">
+        <li data-t="what.41"><b>Left, the input.</b> The two numbers are the current state z<sub>k</sub> = (z<sub>1</sub>, z<sub>2</sub>) of the inspected point: simply its coordinates on the plane at time t<sub>k</sub>.</li>
+        <li data-t="what.42"><b>Middle, 16 hidden units.</b> Each unit takes its own weighted sum of z<sub>1</sub> and z<sub>2</sub>, adds a bias and squashes the result with tanh into (−1, 1). Fill colour shows that value: blue positive, brown negative, pale near zero.</li>
+        <li data-t="what.43"><b>Right, the output.</b> Each output is a weighted sum of the 16 activations plus a bias. It is not a guess of the target y; it is the velocity dz/dt, the arrow the solver follows for one small step.</li>
+        <li data-t="what.44"><b>The same weights at every call.</b> Move the step slider: the edges (weights) stay put and only the activations change, because z has moved. A ResNet would bring a new set of weights for every layer; here one set is reused for the whole path. Only training changes the edges: press Train above and watch them.</li>
+      </ol>
+      <p class="cap" data-t="what.48">Each bar is one hidden unit’s share: its activation times the weight of the edge to that output. The five largest are listed; the rest and the bias complete the sum. With RK4 the solver calls this network four times inside each step (at z<sub>k</sub> and at three trial points); the diagram shows the first call. At k = N the path is finished and that velocity is not used.</p>
+    </div>
+  </div>
+
   <h3 data-t="what.35">The whole forward pass, in code</h3>
   <div class="codehead"><span class="cap" data-t="what.36">PyTorch, Euler steps. The repository's <code>integrate()</code> does the same with RK4.</span><button id="wCopy" class="sec" data-t="what.37">Copy</button></div>
 <pre><code id="wCode">import torch

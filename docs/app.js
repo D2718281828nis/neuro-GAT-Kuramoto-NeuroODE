@@ -247,9 +247,12 @@
     const TASKS = { rotate: (p) => rot(p, 90), spiral: (p) => rot(p, 120, 0.5), stretch: (p) => [1.6 * p[0], 0.6 * p[1]], gather: (p) => [0.4 * p[0], 0.4 * p[1] + 1] };
     let net, Yt, it = 0, running = false, loss = NaN, playing = false, playT = 0;
     const N = bind("wN", (v) => v, () => { syncK(); draw(); }), T = bind("wT", (v) => v.toFixed(1), () => draw());
-    const K = bind("wK", (v) => v, () => draw());
+    const K = bind("wK", (v) => v, () => { $("wK2").value = $("wK").value; $("wK2O").textContent = $("wK").value; draw(); });
+    bind("wK2", (v) => v, () => { setK(+$("wK2").value); draw(); });
+    const pIdx = () => +val("wP");
+    function setK(k) { for (const id of ["wK", "wK2"]) { $(id).value = k; $(id + "O").textContent = k; } }
     const method = () => val("wSolver"), dts = () => Array(N()).fill(T() / N());
-    function syncK() { const k = $("wK"); k.max = N(); if (+k.value > N()) k.value = N(); $("wKO").textContent = k.value; }
+    function syncK() { for (const id of ["wK", "wK2"]) $(id).max = N(); setK(Math.min(+$("wK").value, N())); }
     function trainStep() {
       const d = dts(), m = method(), n = d.length; let L = 0;
       for (let i = 0; i < NP; i++) {
@@ -269,7 +272,7 @@
       st.fit(); v = fitSquare(st, 2.5); bg(st); axesCross(st, v);
       const f = (t, z) => net.out(z), d = dts(), m = method(), k = Math.min(K(), d.length), h = T() / N();
       if (chk("wField")) arrows(st, v, f, 19, COL.brown, 0.45);
-      const runs = X0.map((x) => NE.odeForward(net, x, d, m).states), show = chk("wAll") ? [...Array(NP).keys()] : [0];
+      const runs = X0.map((x) => NE.odeForward(net, x, d, m).states), show = chk("wAll") ? [...Array(NP).keys()] : [pIdx()], pi = pIdx();
       const c = st.ctx;
       for (const i of show) {
         const S = runs[i];
@@ -292,49 +295,63 @@
         const o = 1.13; label(st, String(i + 1), X(st, v, p[0] * o), Y(st, v, p[1] * o) , COL.ink, "center");
         label(st, String(i + 1), X(st, v, Yt[i][0]) + 12, Y(st, v, Yt[i][1]) - 11, COL.ink2, "center");
       }
-      for (const i of show) { const z = runs[i][k]; const x = X(st, v, z[0]), y = Y(st, v, z[1]); c.strokeStyle = COL.route; c.lineWidth = 2.5; c.fillStyle = COL.bg; c.beginPath(); c.arc(x, y, 7, 0, 7); c.fill(); c.stroke(); }
+      for (const i of show) { const z = runs[i][k]; const x = X(st, v, z[0]), y = Y(st, v, z[1]); c.strokeStyle = COL.route; c.lineWidth = 2.5; c.fillStyle = COL.bg; c.beginPath(); c.arc(x, y, 7, 0, 7); c.fill(); c.stroke(); if (i === pi) { c.strokeStyle = COL.ink; c.lineWidth = 1.5; c.beginPath(); c.arc(x, y, 12, 0, 7); c.stroke(); } }
       loss = evalLoss();
       $("wLoss").textContent = fmt(loss, 4); $("wNfe").textContent = `${N() * NE.EVALS[m]}`; $("wIt").textContent = it;
       $("wTag").textContent = `${tr("inputs 1–6 · × targets · magenta: solver paths")} · k = ${k} / ${d.length}, t = ${(k * h).toFixed(2)}`;
-      inspect(runs[0], k, h, m); netSvg(runs[0][Math.min(k, d.length)]);
+      inspect(runs[pi], k, h, m, pi); netSvg(runs[pi][k]); contrib(runs[pi][k]);
+      $("wNetTitle").textContent = L2(`point ${pi + 1}, step k = ${k}, t = ${(k * h).toFixed(2)}`, `точка ${pi + 1}, шаг k = ${k}, t = ${(k * h).toFixed(2)}`);
     }
-    function inspect(S, k, h, m) {
+    function inspect(S, k, h, m, pi) {
       const n = S.length - 1, z = S[k], fz = net.out(z), rows = [];
-      rows.push(`<b>z<sub>${k}</sub></b> = ${vec(z)} <span class="cap">${L2("state at", "состояние в")} t = ${(k * h).toFixed(2)}</span>`);
+      rows.push(`<b>z<sub>${k}</sub></b> = ${vec(z)} <span class="cap">${L2(`point ${pi + 1}, state at`, `точка ${pi + 1}, состояние в`)} t = ${(k * h).toFixed(2)}</span>`);
       if (k < n) {
         const z1 = S[k + 1], slope = [(z1[0] - z[0]) / h, (z1[1] - z[1]) / h];
         rows.push(`<b>f<sub>θ</sub>(z<sub>${k}</sub>)</b> = ${vec(fz)} <span class="cap">${L2("the network’s answer: velocity here", "ответ сети: скорость здесь")}</span>`);
         if (m === "rk4") rows.push(`<b>${L2("RK4 slope", "наклон RK4")}</b> = ${vec(slope)} <span class="cap">${L2("weighted mean of 4 network calls inside the step", "взвешенное среднее 4 вызовов сети внутри шага")}</span>`);
         rows.push(`<b>z<sub>${k + 1}</sub></b> = z<sub>${k}</sub> + ${fmt(h, 3)} · ${m === "rk4" ? L2("slope", "наклон") : `f<sub>θ</sub>(z<sub>${k}</sub>)`} = <span class="m">${vec(z1)}</span>`);
       } else {
-        const y = Yt[0], e = Math.hypot(z[0] - y[0], z[1] - y[1]);
+        const y = Yt[pi], e = Math.hypot(z[0] - y[0], z[1] - y[1]);
         rows.push(`<b>${L2("output", "выход")} ŷ = z(T)</b> = <span class="m">${vec(z)}</span>`);
         rows.push(`<b>${L2("target", "цель")} y</b> = ${vec(y)} <span class="cap">${L2("distance", "расстояние")} ${fmt(e, 3)}</span>`);
       }
       $("wInspect").innerHTML = rows.map((r) => `<div>${r}</div>`).join("");
     }
     function netSvg(z) {
-      const hs = net.forward(z), P = net.p, W = 300, H = 330, xs = [24, 150, 246], ny = (n, j) => 10 + ((H - 70) * (j + 0.5)) / n;
+      const hs = net.forward(z), P = net.p, W = 520, H = 330, xs = [70, 260, 450], ny = (n, j) => 10 + ((H - 70) * (j + 0.5)) / n;
       let mx = 1e-9; for (let k = 0; k < 2 * 16 + 16 * 2; k++) mx = Math.max(mx, Math.abs(P[k < 32 ? k : 48 + (k - 32)]));
       const e = [];
       const edge = (x0, y0, x1, y1, w) => e.push(`<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="${w > 0 ? COL.c0 : COL.c1}" stroke-opacity="${(0.12 + 0.75 * Math.abs(w) / mx).toFixed(2)}" stroke-width="${(0.6 + 1.6 * Math.abs(w) / mx).toFixed(2)}"/>`);
       for (let j = 0; j < 16; j++) for (let i = 0; i < 2; i++) edge(xs[0], ny(2, i), xs[1], ny(16, j), P[j * 2 + i]);
       for (let j = 0; j < 2; j++) for (let i = 0; i < 16; i++) edge(xs[1], ny(16, i), xs[2], ny(2, j), P[48 + j * 16 + i]);
       const nodes = [];
-      for (let j = 0; j < 16; j++) { const a = hs[1][j]; nodes.push(`<circle cx="${xs[1]}" cy="${ny(16, j).toFixed(1)}" r="6.5" fill="${mix(COL.bg, a > 0 ? COL.c0 : COL.c1, Math.min(1, Math.abs(a)))}" stroke="${COL.ink2}" stroke-width="0.8"><title>tanh = ${fmt(a, 2)}</title></circle>`); }
+      for (let j = 0; j < 16; j++) { const a = hs[1][j]; nodes.push(`<text x="${xs[1] + 12}" y="${(ny(16, j) + 4).toFixed(1)}" class="u">${j + 1}</text>`); nodes.push(`<circle cx="${xs[1]}" cy="${ny(16, j).toFixed(1)}" r="6.5" fill="${mix(COL.bg, a > 0 ? COL.c0 : COL.c1, Math.min(1, Math.abs(a)))}" stroke="${COL.ink2}" stroke-width="0.8"><title>tanh = ${fmt(a, 2)}</title></circle>`); }
       const io = (x, j, name, val, anchor) => `<circle cx="${x}" cy="${ny(2, j)}" r="9" fill="${COL.bg}" stroke="${COL.ink}" stroke-width="1.5"/><text x="${anchor === "end" ? x - 14 : x + 14}" y="${ny(2, j) - 8}" text-anchor="${anchor}" class="t">${name}</text><text x="${anchor === "end" ? x - 14 : x + 14}" y="${ny(2, j) + 12}" text-anchor="${anchor}" class="v">${fmt(val, 2)}</text>`;
       const out = hs[2];
-      const s = `<svg viewBox="-26 0 ${W + 70} ${H}" role="img" aria-label="${esc(L2("Network diagram of f_theta", "Схема сети f_θ"))}"><style>.t{font:700 15px Overpass,system-ui,sans-serif;fill:${COL.ink}}.v{font:14px Overpass,system-ui,sans-serif;fill:${COL.ink2}}</style>${e.join("")}${nodes.join("")}
+      const s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(L2("Network diagram of f_theta", "Схема сети f_θ"))}"><style>.t{font:700 15px Overpass,system-ui,sans-serif;fill:${COL.ink}}.v{font:14px Overpass,system-ui,sans-serif;fill:${COL.ink2}}.u{font:11px Overpass,system-ui,sans-serif;fill:${COL.ink2};paint-order:stroke;stroke:${COL.panel};stroke-width:3px}</style>${e.join("")}${nodes.join("")}
         ${io(xs[0], 0, "z₁", z[0], "end")}${io(xs[0], 1, "z₂", z[1], "end")}${io(xs[2], 0, "dz₁/dt", out[0], "start")}${io(xs[2], 1, "dz₂/dt", out[1], "start")}
-        <text x="${(W + 18) / 2}" y="${H - 30}" text-anchor="middle" class="t">${esc(L2("16 tanh units, called at every step", "16 нейронов tanh, вызов на каждом шаге"))}</text>
-        <text x="${(W + 18) / 2}" y="${H - 10}" text-anchor="middle" class="v">${esc(L2("blue: weight > 0 · brown: weight < 0", "синее: вес > 0 · коричневое: вес < 0"))}</text></svg>`;
+        <text x="${xs[1]}" y="${H - 30}" text-anchor="middle" class="t">${esc(L2("16 tanh units, called at every step", "16 нейронов tanh, вызов на каждом шаге"))}</text>
+        <text x="${xs[1]}" y="${H - 10}" text-anchor="middle" class="v">${esc(L2("blue: weight > 0 · brown: weight < 0", "синее: вес > 0 · коричневое: вес < 0"))}</text></svg>`;
       $("wNet").innerHTML = s;
     }
 
+    function contrib(z) {
+      const hs = net.forward(z), P = net.p, hid = hs[1], out = hs[2];
+      for (const o of [0, 1]) {
+        const terms = [...Array(16).keys()].map((j) => [j, P[48 + o * 16 + j] * hid[j]]).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
+        const top = terms.slice(0, 5), rest = terms.slice(5).reduce((s, t) => s + t[1], 0), bias = P[80 + o];
+        const rows = [...top.map(([j, val]) => [L2(`unit ${j + 1}`, `нейрон ${j + 1}`), val]), [L2("other 11", "ост. 11"), rest], [L2("bias b₂", "смещ. b₂"), bias]];
+        const mx = Math.max(1e-9, ...rows.map((r) => Math.abs(r[1])));
+        const sg = (x) => (x >= 0 ? "+" : "−") + fmt(Math.abs(x), 2);
+        $(o ? "wC2" : "wC1").innerHTML = rows.map(([n, x]) => `<div class="crow"><span>${esc(n)}</span><div><i style="width:${((100 * Math.abs(x)) / mx).toFixed(1)}%;background:${x >= 0 ? COL.c0 : COL.c1}"></i></div><span>${sg(x)}</span></div>`).join("")
+          + `<div class="crow tot"><span>= dz${o ? "₂" : "₁"}/dt</span><div></div><span>${sg(out[o])}</span></div>`;
+      }
+    }
     const trainBtn = () => { $("wTrain").textContent = tr(running ? "Pause" : "Train"); };
     on("wTrain", () => { running = !running; trainBtn(); }, "click");
     on("wReset", () => { running = false; trainBtn(); reset(false); }, "click");
-    on("wPlay", () => { playing = true; playT = 0; $("wK").value = 0; syncK(); draw(); }, "click");
+    on("wPlay", () => { playing = true; playT = 0; setK(0); draw(); }, "click");
+    on("wP", () => draw());
     on("wTask", () => reset(true)); on("wSolver", () => draw());
     for (const id of ["wField", "wVel", "wAll"]) on(id, () => draw());
     on("wCopy", () => {
@@ -344,7 +361,7 @@
     onFrame(cv, (dt) => {
       let dirty = false;
       if (running) { for (let i = 0; i < 3; i++) trainStep(); dirty = true; }
-      if (playing) { playT += dt; if (playT > (reduce ? 0 : 0.55)) { playT = 0; const k = $("wK"); if (+k.value < N()) { k.value = +k.value + 1; $("wKO").textContent = k.value; } else playing = false; dirty = true; } }
+      if (playing) { playT += dt; if (playT > (reduce ? 0 : 0.55)) { playT = 0; const k = $("wK"); if (+k.value < N()) setK(+k.value + 1); else playing = false; dirty = true; } }
       if (dirty) draw();
     });
     window.addEventListener("langchange", () => { trainBtn(); $("wCopy").textContent = tr("Copy"); });

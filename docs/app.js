@@ -1,0 +1,721 @@
+/* Interactive demos for the Neural ODE explorer. Depends on engine.js (window.NE). */
+{
+  const $ = (id) => document.getElementById(id);
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const NE = window.NE;
+
+  /* ---------- theme colours (canvas needs resolved values) ---------- */
+  const COL = {};
+  const KEYS = ["bg", "sea", "sea2", "ink", "ink2", "rule", "brown", "route", "mlp", "node", "c0", "c1", "panel", "s1", "s2", "s3"];
+  const readCol = () => { const s = getComputedStyle(document.documentElement); for (const k of KEYS) COL[k] = s.getPropertyValue("--" + k).trim(); };
+  readCol();
+  const redraws = new Set();
+  const themeChanged = () => { readCol(); redraws.forEach((f) => f()); };
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", themeChanged);
+  new MutationObserver(themeChanged).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+  const hexRgb = (h) => { const n = parseInt(h.replace("#", ""), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+  const rgba = (h, a) => { const [r, g, b] = hexRgb(h); return `rgba(${r},${g},${b},${a})`; };
+  const mix = (h1, h2, t) => { const a = hexRgb(h1), b = hexRgb(h2); return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * t)).join(",")})`; };
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const fmt = (v, d = 3) => { if (v == null || !isFinite(v)) return "–"; const a = Math.abs(v); return a !== 0 && (a < 1e-3 || a >= 1e4) ? v.toExponential(1) : (+v.toFixed(d)).toString(); };
+
+  /* ---------- visibility + one animation loop ---------- */
+  const visible = new Map();
+  const io = new IntersectionObserver((es) => es.forEach((e) => visible.set(e.target, e.isIntersecting)), { rootMargin: "100px" });
+  const ticks = [];
+  const onFrame = (el, fn) => { io.observe(el); ticks.push([el, fn]); };
+  let last = performance.now();
+  const loop = (now) => { const dt = Math.min(0.05, (now - last) / 1000); last = now; for (const [el, fn] of ticks) if (visible.get(el)) fn(dt, now); requestAnimationFrame(loop); };
+  requestAnimationFrame(loop);
+
+  /* ---------- canvas + world view helpers ---------- */
+  function canvas(cv, draw) {
+    const st = { cv, ctx: cv.getContext("2d"), w: 0, h: 0 };
+    st.fit = () => {
+      const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1, w = Math.max(1, Math.round(r.width)), h = Math.max(1, Math.round(r.height));
+      if (w !== st.w || h !== st.h) { st.w = w; st.h = h; cv.width = w * d; cv.height = h * d; st.ctx.setTransform(d, 0, 0, d, 0, 0); return true; }
+      return false;
+    };
+    let first = true;
+    const ro = new ResizeObserver(() => { if (st.fit() || first) { first = false; draw(); } }); ro.observe(cv);
+    redraws.add(draw); st.fit();
+    return st;
+  }
+  const view = (x0, x1, y0, y1) => ({ x0, x1, y0, y1 });
+  const X = (st, v, x) => ((x - v.x0) / (v.x1 - v.x0)) * st.w;
+  const Y = (st, v, y) => (1 - (y - v.y0) / (v.y1 - v.y0)) * st.h;
+  const toWorld = (st, v, ev) => { const r = st.cv.getBoundingClientRect(); return [v.x0 + ((ev.clientX - r.left) / r.width) * (v.x1 - v.x0), v.y1 - ((ev.clientY - r.top) / r.height) * (v.y1 - v.y0)]; };
+  const fitSquare = (st, half) => { const a = st.w / st.h; return a >= 1 ? view(-half * a, half * a, -half, half) : view(-half, half, -half / a, half / a); };
+
+  function bg(st, c = COL.sea) { st.ctx.fillStyle = c; st.ctx.fillRect(0, 0, st.w, st.h); }
+  function axesCross(st, v) {
+    const c = st.ctx; c.strokeStyle = rgba(COL.ink, 0.18); c.lineWidth = 1; c.beginPath();
+    c.moveTo(X(st, v, 0), 0); c.lineTo(X(st, v, 0), st.h); c.moveTo(0, Y(st, v, 0)); c.lineTo(st.w, Y(st, v, 0)); c.stroke();
+  }
+  function arrows(st, v, f, n = 17, color = COL.brown, alpha = 0.7) {
+    const c = st.ctx, cell = (v.x1 - v.x0) / n, vals = []; let mx = 1e-9;
+    for (let i = 0; i < n; i++) for (let j = 0; j < Math.round((n * (v.y1 - v.y0)) / (v.x1 - v.x0)); j++) {
+      const x = v.x0 + (i + 0.5) * cell, y = v.y0 + (j + 0.5) * cell, d = f(0, [x, y]); const m = Math.hypot(d[0], d[1]);
+      if (isFinite(m)) { vals.push([x, y, d, m]); mx = Math.max(mx, m); }
+    }
+    c.strokeStyle = rgba(color, alpha); c.fillStyle = rgba(color, alpha); c.lineWidth = 1.3;
+    const px = (cell / (v.x1 - v.x0)) * st.w;
+    for (const [x, y, d, m] of vals) {
+      const L = px * 0.8 * Math.pow(m / mx, 0.5), ux = d[0] / m, uy = d[1] / m;
+      const x0 = X(st, v, x) - (ux * L) / 2, y0 = Y(st, v, y) + (uy * L) / 2, x1 = x0 + ux * L, y1 = y0 - uy * L;
+      c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
+      const hx = Math.min(5, L * 0.35); c.beginPath(); c.moveTo(x1, y1);
+      c.lineTo(x1 - ux * hx - uy * hx * 0.5, y1 + uy * hx - ux * hx * 0.5); c.lineTo(x1 - ux * hx + uy * hx * 0.5, y1 + uy * hx + ux * hx * 0.5); c.closePath(); c.fill();
+    }
+  }
+  function path(st, v, pts, color, width = 2.5, dash = null, alpha = 1) {
+    const c = st.ctx; if (!pts.length) return; c.save(); c.strokeStyle = rgba(color, alpha); c.lineWidth = width; c.lineJoin = "round"; c.lineCap = "round"; if (dash) c.setLineDash(dash);
+    c.beginPath(); pts.forEach((p, i) => (i ? c.lineTo(X(st, v, p[0]), Y(st, v, p[1])) : c.moveTo(X(st, v, p[0]), Y(st, v, p[1])))); c.stroke(); c.restore();
+  }
+  function dot(st, v, p, color, r = 4, ring = true) {
+    const c = st.ctx, x = X(st, v, p[0]), y = Y(st, v, p[1]);
+    if (ring) { c.fillStyle = COL.bg; c.beginPath(); c.arc(x, y, r + 2, 0, 7); c.fill(); }
+    c.fillStyle = color; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill();
+  }
+  function cross(st, v, p, color, r = 6) {
+    const c = st.ctx, x = X(st, v, p[0]), y = Y(st, v, p[1]); c.lineCap = "round";
+    c.strokeStyle = COL.bg; c.lineWidth = 6; c.beginPath(); c.moveTo(x - r, y - r); c.lineTo(x + r, y + r); c.moveTo(x + r, y - r); c.lineTo(x - r, y + r); c.stroke();
+    c.strokeStyle = color; c.lineWidth = 2.5; c.stroke();
+  }
+  function label(st, text, x, y, color = COL.ink, align = "left") {
+    const c = st.ctx; c.font = "600 13px Overpass, system-ui, sans-serif"; c.textAlign = align; c.textBaseline = "middle";
+    c.lineWidth = 4; c.strokeStyle = COL.bg; c.strokeText(text, x, y); c.fillStyle = color; c.fillText(text, x, y);
+  }
+
+  /* Particles advected by a field: a live picture of the flow. */
+  function particles(n) {
+    const P = [];
+    const spawn = (v, p) => { p.x = v.x0 + Math.random() * (v.x1 - v.x0); p.y = v.y0 + Math.random() * (v.y1 - v.y0); p.age = 0; p.max = 60 + Math.random() * 120; p.tr = []; };
+    return {
+      step(v, f, speed = 1) {
+        while (P.length < n) { const p = {}; spawn(v, p); p.age = Math.random() * p.max; P.push(p); }
+        const lim = (v.x1 - v.x0) * 0.008;
+        for (const p of P) {
+          const d = f(0, [p.x, p.y]); let dx = d[0] * 0.016 * speed, dy = d[1] * 0.016 * speed; const m = Math.hypot(dx, dy);
+          if (!isFinite(m)) { spawn(v, p); continue; }
+          if (m > lim) { dx *= lim / m; dy *= lim / m; }
+          p.tr.push([p.x, p.y]); if (p.tr.length > 7) p.tr.shift();
+          p.x += dx; p.y += dy; p.age++;
+          if (p.age > p.max || p.x < v.x0 || p.x > v.x1 || p.y < v.y0 || p.y > v.y1) spawn(v, p);
+        }
+      },
+      draw(st, v, color) {
+        const c = st.ctx; c.strokeStyle = rgba(color, 0.4); c.lineWidth = 1.4; c.lineCap = "round"; c.beginPath();
+        for (const p of P) { if (p.tr.length < 2) continue; c.moveTo(X(st, v, p.tr[0][0]), Y(st, v, p.tr[0][1])); c.lineTo(X(st, v, p.x), Y(st, v, p.y)); }
+        c.stroke();
+      },
+      reset() { P.length = 0; },
+    };
+  }
+
+  /* ---------- range / select binding ---------- */
+  function bind(id, show, cb, ev = "input") {
+    const el = $(id), out = $(id + "O");
+    const upd = () => { if (out) out.textContent = show ? show(+el.value) : el.value; };
+    el.addEventListener(ev, () => { upd(); cb && cb(); }); upd();
+    return () => +el.value;
+  }
+  const on = (id, cb, ev) => $(id).addEventListener(ev || ($(id).type === "checkbox" || $(id).tagName === "SELECT" ? "change" : "input"), cb);
+  const val = (id) => $(id).value, chk = (id) => $(id).checked;
+
+  /* ---------- SVG line chart with crosshair tooltip and end labels ---------- */
+  function lineChart(el, o) {
+    el.innerHTML = '<div class="lg"></div><svg role="img"></svg><div class="tip"></div>';
+    const svg = el.querySelector("svg"), tip = el.querySelector(".tip"), lg = el.querySelector(".lg");
+    svg.setAttribute("aria-label", o.title || "chart");
+    let S = [];
+    const tx = o.logx ? Math.log10 : (x) => x, ty = o.logy ? Math.log10 : (y) => y;
+    const nice = (a, b, n = 5) => {
+      const span = b - a || 1, s0 = span / n, mag = 10 ** Math.floor(Math.log10(s0)), e = s0 / mag, st = (e >= 7.5 ? 10 : e >= 3.5 ? 5 : e >= 1.5 ? 2 : 1) * mag, out = [];
+      for (let v = Math.ceil(a / st) * st; v <= b + st * 1e-9; v += st) out.push(+v.toPrecision(12)); return out;
+    };
+    function draw() {
+      const W = svg.clientWidth, H = svg.clientHeight; if (!W) return;
+      const m = { l: 56, r: 92, t: 10, b: 38 }, pw = W - m.l - m.r, ph = H - m.t - m.b;
+      const pts = S.flatMap((s) => s.pts.filter((p) => isFinite(tx(p[0])) && isFinite(ty(p[1]))));
+      if (!pts.length) { svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" style="fill:var(--ink2);font-size:14px">${esc(o.empty || "Press Train to start")}</text>`; return; }
+      let x0 = Math.min(...pts.map((p) => tx(p[0]))), x1 = Math.max(...pts.map((p) => tx(p[0]))), y0 = Math.min(...pts.map((p) => ty(p[1]))), y1 = Math.max(...pts.map((p) => ty(p[1])));
+      if (o.y0 != null) y0 = Math.min(y0, o.y0); if (o.y1 != null) y1 = Math.max(y1, o.y1);
+      if (x1 === x0) x1 = x0 + 1; if (y1 === y0) { y1 += 0.5; y0 -= 0.5; }
+      const py = (y1 - y0) * 0.05; y0 -= py; y1 += py;
+      const sx = (x) => m.l + ((tx(x) - x0) / (x1 - x0)) * pw, sy = (y) => m.t + (1 - (ty(y) - y0) / (y1 - y0)) * ph;
+      const xt = o.logx ? nice(Math.floor(x0), Math.ceil(x1), 6).filter((v) => Number.isInteger(v) && v >= x0 - 1e-9 && v <= x1 + 1e-9).map((v) => 10 ** v) : nice(x0, x1, 6);
+      const yt = o.logy ? nice(Math.floor(y0), Math.ceil(y1), 5).filter((v) => Number.isInteger(v) && v >= y0 && v <= y1).map((v) => 10 ** v) : nice(y0, y1, 5);
+      const tl = (v, log) => (log ? (Math.abs(Math.log10(v)) >= 3 ? `1e${Math.round(Math.log10(v))}` : String(v)) : fmt(v, 2));
+      let h = "";
+      for (const v of yt) h += `<line x1="${m.l}" x2="${m.l + pw}" y1="${sy(v)}" y2="${sy(v)}" style="stroke:var(--rule)"/><text x="${m.l - 8}" y="${sy(v) + 4}" text-anchor="end" style="fill:var(--ink2);font-size:12px">${tl(v, o.logy)}</text>`;
+      for (const v of xt) h += `<text x="${sx(v)}" y="${m.t + ph + 18}" text-anchor="middle" style="fill:var(--ink2);font-size:12px">${tl(v, o.logx)}</text>`;
+      h += `<line x1="${m.l}" x2="${m.l + pw}" y1="${m.t + ph}" y2="${m.t + ph}" style="stroke:var(--ink2)"/>`;
+      h += `<text x="${m.l + pw / 2}" y="${H - 4}" text-anchor="middle" style="fill:var(--ink2);font-size:12px">${esc(o.xlabel)}</text>`;
+      h += `<text transform="translate(12 ${m.t + ph / 2}) rotate(-90)" text-anchor="middle" style="fill:var(--ink2);font-size:12px">${esc(o.ylabel)}</text>`;
+      const ends = [];
+      for (const s of S) {
+        const q = s.pts.filter((p) => isFinite(tx(p[0])) && isFinite(ty(p[1]))); if (!q.length) continue;
+        h += `<polyline fill="none" style="stroke:var(--${s.c});stroke-width:2;stroke-linejoin:round${s.dash ? ";stroke-dasharray:5 4" : ""}" points="${q.map((p) => `${sx(p[0]).toFixed(1)},${sy(p[1]).toFixed(1)}`).join(" ")}"/>`;
+        if (s.markers) for (const p of q) h += `<circle cx="${sx(p[0])}" cy="${sy(p[1])}" r="4" style="fill:var(--${s.c});stroke:var(--panel);stroke-width:2"/>`;
+        const e = q[q.length - 1]; ends.push({ y: sy(e[1]), x: sx(e[0]), s });
+      }
+      ends.sort((a, b) => a.y - b.y); for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 15) ends[i].y = ends[i - 1].y + 15;
+      for (const e of ends) h += `<text x="${e.x + 8}" y="${e.y + 4}" style="fill:var(--ink);font-size:12px;font-weight:600">${esc(e.s.short || e.s.name)}</text>`;
+      h += `<line class="xh" y1="${m.t}" y2="${m.t + ph}" style="stroke:var(--ink2);display:none"/><rect x="${m.l}" y="${m.t}" width="${pw}" height="${ph}" fill="transparent"/>`;
+      svg.innerHTML = h;
+      const xh = svg.querySelector(".xh"), rect = svg.querySelector("rect");
+      rect.onpointermove = (ev) => {
+        const r = svg.getBoundingClientRect(), mx = ev.clientX - r.left; let rows = [], best = null;
+        for (const s of S) {
+          let bi = -1, bd = 1e9; s.pts.forEach((p, i) => { const d = Math.abs(sx(p[0]) - mx); if (d < bd && isFinite(ty(p[1]))) { bd = d; bi = i; } });
+          if (bi >= 0) { rows.push([s, s.pts[bi]]); if (!best) best = s.pts[bi]; }
+        }
+        if (!best) return;
+        xh.setAttribute("x1", sx(best[0])); xh.setAttribute("x2", sx(best[0])); xh.style.display = "";
+        tip.innerHTML = `<b>${esc(o.xlabel)}: ${esc(fmt(best[0], 3))}</b><br>` + rows.map(([s, p]) => `<span style="color:var(--${s.c})">■</span> ${esc(s.name)}: ${esc(fmt(p[1], 4))}`).join("<br>");
+        tip.style.display = "block"; const tw = tip.offsetWidth; tip.style.left = Math.min(W - tw, Math.max(0, mx + 14)) + "px"; tip.style.top = "30px";
+      };
+      rect.onpointerleave = () => { xh.style.display = "none"; tip.style.display = "none"; };
+    }
+    new ResizeObserver(draw).observe(svg); redraws.add(draw);
+    return {
+      set(series) {
+        S = series;
+        lg.innerHTML = series.length > 1 ? series.map((s) => `<span><i style="background:var(--${s.c})"></i>${esc(s.name)}</span>`).join("") : "";
+        draw();
+      },
+    };
+  }
+
+  /* ---------- analytic fields shared by several sections ---------- */
+  const FIELDS = {
+    spiral: { a: ["Rotation speed ω", 0, 3, 1.2], b: ["Damping γ", -0.3, 1, 0.25], make: (a, b) => (t, z) => [-b * z[0] - a * z[1], a * z[0] - b * z[1]], z0: [-2.2, 1.2] },
+    saddle: { a: ["Stretch rate λ₁", 0, 2, 0.5], b: ["Squeeze rate λ₂", 0, 2, 1], make: (a, b) => (t, z) => [a * z[0], -b * z[1]], z0: [0.15, 2.6] },
+    vdp: { a: ["Nonlinearity μ", 0, 3, 1], b: ["Speed", 0.3, 2, 1], make: (a, b) => (t, z) => [b * z[1], b * (a * (1 - z[0] * z[0]) * z[1] - z[0])], z0: [0.3, 0.2] },
+    pend: { a: ["Gravity g", 0.2, 3, 1.5], b: ["Friction", 0, 1, 0.15], make: (a, b) => (t, z) => [z[1], -a * Math.sin(z[0]) - b * z[1]], z0: [-2.6, 1.8] },
+    net: {
+      a: ["Weight scale", 0.3, 3, 1.4], b: ["Random seed", 1, 40, 3, 1], z0: [2.4, 2.4],
+      make: (a, b) => { const n = new NE.Net([2, 16, 2], { seed: Math.round(b), scale: a, biasScale: 0.4 }); return (t, z) => { const o = n.out(z); return [1.6 * o[0] - 0.3 * z[0], 1.6 * o[1] - 0.3 * z[1]]; }; },
+    },
+  };
+  const field = (name, a, b) => { const F = FIELDS[name]; return F.make(a == null ? F.a[3] : a, b == null ? F.b[3] : b); };
+  const refPath = (f, z0, T) => NE.solve(f, z0, T, Math.min(0.005, Math.abs(T) / 400), "rk4");
+
+  /* =================== HERO =================== */
+  {
+    const cv = $("hero"); let v, stream = null;
+    const net = new NE.Net([2, 24, 2], { seed: 23, scale: 1.7, biasScale: 0.6 });
+    const f = (t, z) => { const o = net.out([z[0] / 2.2, z[1] / 2.2]); return [1.3 * o[0] - 0.05 * z[0] - 0.35 * z[1], 1.3 * o[1] - 0.05 * z[1] + 0.35 * z[0]]; };
+    const P = particles(reduce ? 0 : 420);
+    let routes = [];
+    const st = canvas(cv, paint);
+    function build() {
+      const s = Math.min(st.w, st.h) / 7.5; v = view(-st.w / s / 2 - (st.w > 900 ? -1.5 : 0), st.w / s / 2 + (st.w > 900 ? 1.5 : 0), -st.h / s / 2, st.h / s / 2);
+      const off = document.createElement("canvas"), d = devicePixelRatio || 1; off.width = st.w * d; off.height = st.h * d;
+      const o = { cv: off, ctx: off.getContext("2d"), w: st.w, h: st.h }; o.ctx.setTransform(d, 0, 0, d, 0, 0);
+      bg(o);
+      const r = NE.rng(5);
+      for (let k = 0; k < 140; k++) {
+        const z0 = [v.x0 + r() * (v.x1 - v.x0), v.y0 + r() * (v.y1 - v.y0)];
+        const fw = NE.solve(f, z0, 3.2, 0.04, "rk4").pts.map((p) => [p[1], p[2]]), bw = NE.solve(f, z0, -3.2, 0.04, "rk4").pts.map((p) => [p[1], p[2]]);
+        path(o, v, bw.reverse().concat(fw), COL.brown, 1, null, 0.38);
+      }
+      routes = [[-3.2, -1.2], [2.6, 2.4], [0.6, -2.6], [-1.2, 2.6]].map((z0) => NE.solve(f, z0, 4.5, 0.3, "rk4").pts.map((p) => [p[1], p[2]]));
+      for (const R of routes) { path(o, v, R, COL.route, 3); R.forEach((p, i) => dot(o, v, p, COL.route, i ? 3.2 : 5.5)); }
+      stream = off;
+    }
+    function paint() {
+      if (!st.w) return; build(); frame();
+    }
+    function frame() {
+      if (!stream) return; const c = st.ctx; c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(stream, 0, 0); const d = devicePixelRatio || 1; c.setTransform(d, 0, 0, d, 0, 0);
+      P.draw(st, v, COL.ink);
+    }
+    onFrame(cv, () => { if (reduce || !v) return; P.step(v, f, 1.4); frame(); });
+  }
+
+  /* =================== REPOSITORY: Kuramoto on the 14 x 5 graph =================== */
+  {
+    const CH = ["AF3", "F7", "F3", "FC5", "T7", "P7", "O1", "O2", "P8", "T8", "FC6", "F4", "F8", "AF4"];
+    const POS = { AF3: [-0.3, 0.9], AF4: [0.3, 0.9], F7: [-0.8, 0.55], F3: [-0.35, 0.55], F4: [0.35, 0.55], F8: [0.8, 0.55], FC5: [-0.65, 0.2], FC6: [0.65, 0.2], T7: [-1, -0.15], T8: [1, -0.15], P7: [-0.8, -0.55], P8: [0.8, -0.55], O1: [-0.3, -0.9], O2: [0.3, -0.9] };
+    const BANDS = ["δ", "θ", "α", "β", "γ"], R = 14, B = 5, N = R * B;
+    const th = new Float64Array(N), amp = new Float64Array(N), xi = new Float64Array(N);
+    let edges = [], time = 0, hist = [[], []], playing = !reduce, frameCount = 0;
+    const Ks = bind("kKs", (v) => v.toFixed(1)), Kcf = bind("kKcf", (v) => v.toFixed(1)), gate = bind("kGate", (v) => v.toFixed(2)), spread = bind("kSpread", (v) => v.toFixed(2));
+    function graph() {
+      const g = val("kGraph"); const E = new Set();
+      if (g === "chain") for (let i = 0; i < R - 1; i++) E.add(i + "-" + (i + 1));
+      if (g === "montage") for (let i = 0; i < R; i++) {
+        const d = CH.map((c, j) => [Math.hypot(POS[c][0] - POS[CH[i]][0], POS[c][1] - POS[CH[i]][1]), j]).filter((x) => x[1] !== i).sort((a, b) => a[0] - b[0]);
+        for (const [, j] of d.slice(0, 3)) E.add(Math.min(i, j) + "-" + Math.max(i, j));
+      }
+      edges = [...E].map((s) => s.split("-").map(Number));
+    }
+    function reset() { const r = NE.rng((Math.random() * 1e9) | 0); for (let i = 0; i < N; i++) { th[i] = r() * 2 * Math.PI; amp[i] = r(); xi[i] = NE.gauss(r); } time = 0; hist = [[], []]; }
+    graph(); reset();
+    on("kGraph", () => { graph(); draw(); }); on("kReset", () => { reset(); draw(); }, "click");
+    on("kPlay", () => { playing = !playing; $("kPlay").textContent = playing ? "Pause" : "Play"; }, "click");
+    $("kPlay").textContent = playing ? "Pause" : "Play";
+    on("kEdges", () => draw());
+    const order = (idx) => { let c = 0, s = 0; for (const i of idx) { c += Math.cos(th[i]); s += Math.sin(th[i]); } return Math.hypot(c, s) / idx.length; };
+    const ALL = [...Array(N).keys()], BYB = BANDS.map((_, b) => [...Array(R).keys()].map((r) => r * B + b));
+    function step(dt) {
+      const g = gate(), ks = Ks(), kcf = Kcf(), sp = spread(), band = val("kFreq") === "band", crossOn = chk("kCross");
+      const base = band ? [0.6, 1.0, 1.45, 1.95, 2.6] : [1.2, 1.2, 1.2, 1.2, 1.2];
+      const dth = new Float64Array(N), da = new Float64Array(N), deg = new Float64Array(R);
+      for (const [i, j] of edges) { deg[i]++; deg[j]++; }
+      for (let i = 0; i < N; i++) dth[i] = base[i % B] + sp * xi[i];
+      for (const [p, q] of edges) for (let b = 0; b < B; b++) {
+        const i = p * B + b, j = q * B + b, s = Math.sin(th[j] - th[i]);
+        dth[i] += (g * ks * s) / deg[p]; dth[j] -= (g * ks * s) / deg[q];
+        const dA = amp[j] - amp[i]; da[i] += ((1 - g) * 1.5 * dA) / deg[p]; da[j] -= ((1 - g) * 1.5 * dA) / deg[q];
+      }
+      if (crossOn) for (let r = 0; r < R; r++) for (let b = 0; b < B; b++) for (let c = b + 1; c < B; c++) {
+        const i = r * B + b, j = r * B + c, s = Math.sin(th[j] - th[i]); dth[i] += (g * kcf * s) / 4; dth[j] -= (g * kcf * s) / 4;
+        const dA = amp[j] - amp[i]; da[i] += ((1 - g) * 0.5 * dA) / 4; da[j] -= ((1 - g) * 0.5 * dA) / 4;
+      }
+      for (let i = 0; i < N; i++) { th[i] += dt * dth[i]; amp[i] += dt * da[i]; }
+      time += dt;
+    }
+    const st = canvas($("kuraC"), draw);
+    const chart = lineChart($("kuraChart"), { xlabel: "simulated time", ylabel: "order parameter r", y0: 0, y1: 1, title: "Synchronisation over time" });
+    $("kuraChart").insertAdjacentHTML("beforeend", '<div id="kBars"></div>');
+    function draw() {
+      if (!st.w) return; bg(st); const c = st.ctx;
+      const s = Math.min(st.w / 2.9, st.h / 2.45), cx = st.w / 2, cy = st.h / 2 + 4;
+      const P = (ch) => [cx + POS[ch][0] * s * 1.15, cy - POS[ch][1] * s * 0.95];
+      c.strokeStyle = rgba(COL.ink, 0.25); c.lineWidth = 2; c.beginPath(); c.ellipse(cx, cy, s * 1.42, s * 1.12, 0, 0, 7); c.stroke();
+      c.beginPath(); c.moveTo(cx - 14, cy - s * 1.1); c.lineTo(cx, cy - s * 1.22); c.lineTo(cx + 14, cy - s * 1.1); c.stroke();
+      if (chk("kEdges")) { c.strokeStyle = rgba(COL.brown, 0.75); c.lineWidth = 2; c.beginPath(); for (const [i, j] of edges) { const a = P(CH[i]), b = P(CH[j]); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); } c.stroke(); }
+      const rr = Math.max(5, Math.min(11, s * 0.05)), cr = rr * 1.75;
+      CH.forEach((ch, r) => {
+        const [x, y] = P(ch);
+        c.fillStyle = rgba(COL.bg, 0.8); c.beginPath(); c.arc(x, y, cr + rr + 3, 0, 7); c.fill();
+        for (let b = 0; b < B; b++) {
+          const i = r * B + b, ang = -Math.PI / 2 + (b * 2 * Math.PI) / B, bx = x + Math.cos(ang) * cr, by = y + Math.sin(ang) * cr;
+          c.fillStyle = rgba(COL.c0, 0.15 + 0.7 * Math.max(0, Math.min(1, amp[i]))); c.beginPath(); c.arc(bx, by, rr, 0, 7); c.fill();
+          c.strokeStyle = rgba(COL.ink, 0.5); c.lineWidth = 1; c.stroke();
+          c.strokeStyle = COL.route; c.lineWidth = 2.2; c.lineCap = "round"; c.beginPath(); c.moveTo(bx, by); c.lineTo(bx + Math.cos(-th[i]) * rr * 0.95, by + Math.sin(-th[i]) * rr * 0.95); c.stroke();
+        }
+        label(st, ch, x, y + cr + rr + 12, COL.ink, "center");
+      });
+      const [lx, ly] = [16, st.h - 18]; label(st, "each electrode: dials δ θ α β γ clockwise from the top", lx, ly, COL.ink2);
+    }
+    function bars() {
+      const rows = BYB.map((idx, b) => [BANDS[b], order(idx)]);
+      $("kBars").innerHTML = '<div class="lg">synchronisation within each band now</div>' + rows.map(([n, r]) => `<div class="barrow"><span>${n} band</span><div><i style="width:${(r * 100).toFixed(1)}%"></i></div><span>${r.toFixed(2)}</span></div>`).join("");
+    }
+    function record() {
+      hist[0].push([+time.toFixed(2), order(ALL)]); hist[1].push([+time.toFixed(2), BYB.reduce((a, idx) => a + order(idx), 0) / B]);
+      const cut = time - 30; for (const h of hist) while (h.length && h[0][0] < cut) h.shift();
+      chart.set([{ name: "all 70 nodes", short: "all nodes", c: "c1", pts: hist[0] }, { name: "mean within a band", short: "within band", c: "c0", pts: hist[1] }]);
+      bars();
+    }
+    record(); draw();
+    onFrame($("kuraC"), (dt) => {
+      if (!playing) return; for (let k = 0; k < 3; k++) step(0.02); draw();
+      if (++frameCount % 6 === 0) record();
+    });
+  }
+
+  /* =================== RESNET -> ODE =================== */
+  {
+    const st = canvas($("resC"), draw); let v;
+    const L = bind("rL", null, draw), T = bind("rT", (x) => x.toFixed(1), draw);
+    on("rField", draw); on("rCont", draw); on("rCloud", draw);
+    function draw() {
+      if (!st.w) return; v = fitSquare(st, 3); bg(st); axesCross(st, v);
+      const name = val("rField"), f = field(name); arrows(st, v, f, 15, COL.brown, 0.45);
+      const starts = chk("rCloud") ? [[-2.2, 1.6], [-1.4, -2], [2, -1.2], [1.6, 2], [0.4, 2.4], [-2.4, -0.4], [2.4, 0.6]] : [[-2.2, 1.6]];
+      if (name === "vdp") starts.forEach((s) => { s[0] *= 0.7; s[1] *= 0.7; });
+      let err = 0;
+      for (const z0 of starts) {
+        const ex = refPath(f, z0, T()), e = ex.pts.at(-1);
+        if (chk("rCont")) path(st, v, ex.pts.map((p) => [p[1], p[2]]), COL.ink, 2, [6, 4], 0.75);
+        const eu = NE.solve(f, z0, T(), T() / L(), "euler").pts.map((p) => [p[1], p[2]]);
+        path(st, v, eu, COL.route, 2.5); eu.forEach((p, i) => dot(st, v, p, COL.route, i === 0 ? 5 : 3.2));
+        const last = eu.at(-1); err += Math.hypot(last[0] - e[1], last[1] - e[2]);
+      }
+      $("rErr").textContent = fmt(err / starts.length);
+      $("rPar").textContent = `82 (ResNet: ${82 * L()})`;
+      label(st, `${L()} residual block${L() > 1 ? "s" : ""}, Δt = ${(T() / L()).toFixed(3)}`, 12, st.h - 16, COL.ink);
+    }
+    draw();
+  }
+
+  /* =================== FIELD PLAYGROUND + SOLVER CONVERGENCE =================== */
+  {
+    const st = canvas($("fC"), paint); let v, cache = null, z0 = FIELDS.net.z0.slice(), f;
+    const P = particles(reduce ? 0 : 260);
+    const conv = lineChart($("convChart"), { xlabel: "field evaluations (NFE)", ylabel: "end-point error", logx: true, logy: true, title: "Error against cost for three solvers" });
+    const A = $("fA"), Bn = $("fB");
+    function setField(keep) {
+      const F = FIELDS[val("fField")];
+      if (!keep) {
+        A.min = F.a[1]; A.max = F.a[2]; A.step = (F.a[2] - F.a[1]) / 100; A.value = F.a[3];
+        Bn.min = F.b[1]; Bn.max = F.b[2]; Bn.step = F.b[4] || (F.b[2] - F.b[1]) / 100; Bn.value = F.b[3]; z0 = F.z0.slice(); P.reset();
+      }
+      $("fAL").textContent = F.a[0]; $("fBL").textContent = F.b[0];
+      $("fAO").textContent = (+A.value).toFixed(2); $("fBO").textContent = F.b[4] ? String(Math.round(+Bn.value)) : (+Bn.value).toFixed(2);
+      f = F.make(+A.value, +Bn.value);
+    }
+    const H = bind("fH", (x) => x.toFixed(2), paint), Tm = bind("fT", (x) => x.toFixed(1), paint), tol = bind("fTol", (x) => "1e" + x, paint);
+    on("fField", () => { setField(false); paint(); }); on("fA", () => { setField(true); paint(); }); on("fB", () => { setField(true); paint(); });
+    on("fSolver", () => { $("fHRow").hidden = val("fSolver") === "adaptive"; $("fTolRow").hidden = val("fSolver") !== "adaptive"; paint(); });
+    for (const id of ["fArrows", "fSteps", "fRef", "fCloud", "fBack"]) on(id, paint);
+    on("fFlow", () => { P.reset(); paint(); });
+    st.cv.addEventListener("pointerdown", (ev) => { z0 = toWorld(st, v, ev); paint(); });
+    st.cv.addEventListener("pointermove", (ev) => { if (!v) return; const p = toWorld(st, v, ev), d = f(0, p); $("fTag").textContent = `z = (${p[0].toFixed(2)}, ${p[1].toFixed(2)})   f(z) = (${d[0].toFixed(2)}, ${d[1].toFixed(2)})`; });
+    st.cv.addEventListener("pointerleave", () => { $("fTag").textContent = "click to place the start point"; });
+    let convTimer = 0;
+    function paint() {
+      if (!st.w) return; v = fitSquare(st, 3);
+      const off = document.createElement("canvas"), d = devicePixelRatio || 1; off.width = st.w * d; off.height = st.h * d;
+      const o = { cv: off, ctx: off.getContext("2d"), w: st.w, h: st.h }; o.ctx.setTransform(d, 0, 0, d, 0, 0);
+      bg(o); axesCross(o, v); if (chk("fArrows")) arrows(o, v, f, 17, COL.brown, 0.55);
+      const method = val("fSolver"), T = Tm(), h = H(), tl = 10 ** tol();
+      if (chk("fCloud")) for (let i = 0; i < 9; i++) for (let j = 0; j < 9; j++) {
+        const s = [-2.6 + i * 0.65, -2.6 + j * 0.65], r = NE.solve(f, s, T, h, method, tl).pts.map((p) => [p[1], p[2]]);
+        path(o, v, r, COL.route, 1.2, null, 0.45); dot(o, v, r.at(-1), COL.route, 2.2, false);
+      }
+      const ref = refPath(f, z0, T), sol = NE.solve(f, z0, T, h, method, tl);
+      if (chk("fRef")) path(o, v, ref.pts.map((p) => [p[1], p[2]]), COL.ink, 2, [6, 4], 0.8);
+      const pts = sol.pts.map((p) => [p[1], p[2]]);
+      path(o, v, pts, COL.route, 3);
+      if (chk("fSteps")) pts.forEach((p) => dot(o, v, p, COL.route, 3.6));
+      dot(o, v, z0, COL.ink, 6); dot(o, v, pts.at(-1), COL.route, 6);
+      if (chk("fBack")) {
+        const back = NE.solve(f, pts.at(-1), -T, h, method, tl).pts.map((p) => [p[1], p[2]]);
+        path(o, v, back, COL.ink, 2.5, [3, 5]); dot(o, v, back.at(-1), COL.ink2, 4);
+        label(o, `back at start? miss = ${fmt(Math.hypot(back.at(-1)[0] - z0[0], back.at(-1)[1] - z0[1]))}`, 12, o.h - 16, COL.ink);
+      }
+      const e = ref.pts.at(-1), q = sol.pts.at(-1);
+      $("fNfe").textContent = sol.nfe; $("fErr").textContent = fmt(Math.hypot(q[1] - e[1], q[2] - e[2]));
+      $("fRej").textContent = method === "adaptive" ? sol.rejected : "–";
+      cache = off; frame();
+      clearTimeout(convTimer); convTimer = setTimeout(convergence, 120);
+    }
+    function frame() {
+      if (!cache) return; const c = st.ctx; c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(cache, 0, 0); const d = devicePixelRatio || 1; c.setTransform(d, 0, 0, d, 0, 0);
+      if (chk("fFlow")) P.draw(st, v, COL.ink);
+    }
+    function convergence() {
+      const T = Tm(), ref = refPath(f, z0, T).pts.at(-1), series = [];
+      const hs = [1, 0.5, 0.25, 0.125, 1 / 16, 1 / 32, 1 / 64, 1 / 128, 1 / 256];
+      const names = { euler: ["Euler", "s1"], midpoint: ["Midpoint", "s2"], rk4: ["RK4", "s3"] }, orders = {};
+      for (const m of ["euler", "midpoint", "rk4"]) {
+        const pts = [], eh = [];
+        for (const h of hs) { const r = NE.solve(f, z0, T, Math.min(h, T), m), q = r.pts.at(-1); const err = Math.hypot(q[1] - ref[1], q[2] - ref[2]); if (isFinite(err) && r.pts.at(-1)[0] >= T - 1e-9) { pts.push([r.nfe, Math.max(err, 1e-15)]); eh.push([h, err]); } }
+        series.push({ name: names[m][0], c: names[m][1], pts, markers: true });
+        const good = eh.filter((x) => x[1] > 1e-11 && x[1] < 1);
+        orders[m] = good.length >= 2 ? Math.log(good.at(-2)[1] / good.at(-1)[1]) / Math.log(good.at(-2)[0] / good.at(-1)[0]) : NaN;
+      }
+      conv.set(series);
+      $("ordE").textContent = fmt(orders.euler, 2); $("ordM").textContent = fmt(orders.midpoint, 2); $("ordR").textContent = fmt(orders.rk4, 2);
+    }
+    setField(false); paint();
+    onFrame(st.cv, () => { if (reduce || !chk("fFlow") || !v) return; P.step(v, f, 1); frame(); });
+  }
+
+  /* =================== ADJOINT =================== */
+  {
+    const st = canvas($("aC"), draw); let v, z0 = [-2, 0.4], tgt = [1.6, 1.8];
+    const T = bind("aT", (x) => x.toFixed(1), draw), prog = bind("aProg", (x) => Math.round(x * 100) + "%", draw);
+    on("aField", () => { draw(); }); on("aRecon", draw); on("aDesc", draw);
+    st.cv.addEventListener("pointerdown", (ev) => { const p = toWorld(st, v, ev); if (val("aClick") === "start") z0 = p; else tgt = p; draw(); });
+    let anim = null;
+    on("aPlay", () => { anim = performance.now(); }, "click");
+    const jacT = (f, z, a) => { // a^T J(z), central differences
+      const e = 1e-5, r = [0, 0];
+      for (let k = 0; k < 2; k++) { const zp = z.slice(), zm = z.slice(); zp[k] += e; zm[k] -= e; const fp = f(0, zp), fm = f(0, zm); r[k] = (a[0] * (fp[0] - fm[0]) + a[1] * (fp[1] - fm[1])) / (2 * e); }
+      return r;
+    };
+    function adjoint(f, zT, aT, Tv, n) { // integrate (z, a) backwards with RK4
+      const h = Tv / n, out = [[zT.slice(), aT.slice()]]; let z = zT.slice(), a = aT.slice();
+      const F = (z, a) => { const dz = f(0, z), ja = jacT(f, z, a); return [dz, [-ja[0], -ja[1]]]; };
+      for (let k = 0; k < n; k++) {
+        const s = -h, [z1, a1] = F(z, a), [z2, a2] = F([z[0] + s * z1[0] / 2, z[1] + s * z1[1] / 2], [a[0] + s * a1[0] / 2, a[1] + s * a1[1] / 2]);
+        const [z3, a3] = F([z[0] + s * z2[0] / 2, z[1] + s * z2[1] / 2], [a[0] + s * a2[0] / 2, a[1] + s * a2[1] / 2]), [z4, a4] = F([z[0] + s * z3[0], z[1] + s * z3[1]], [a[0] + s * a3[0], a[1] + s * a3[1]]);
+        z = [0, 1].map((i) => z[i] + (s * (z1[i] + 2 * z2[i] + 2 * z3[i] + z4[i])) / 6); a = [0, 1].map((i) => a[i] + (s * (a1[i] + 2 * a2[i] + 2 * a3[i] + a4[i])) / 6);
+        out.push([z, a]);
+      }
+      return out;
+    }
+    function draw() {
+      if (!st.w) return; v = fitSquare(st, 3); bg(st); axesCross(st, v);
+      const f = field(val("aField")), Tv = T(), n = Math.max(30, Math.round(Tv * 100));
+      arrows(st, v, f, 15, COL.brown, 0.4);
+      const fw = NE.solve(f, z0, Tv, Tv / n, "rk4").pts, zT = [fw.at(-1)[1], fw.at(-1)[2]];
+      const loss = (s) => { const q = NE.solve(f, s, Tv, Tv / n, "rk4").pts.at(-1); return (q[1] - tgt[0]) ** 2 + (q[2] - tgt[1]) ** 2; };
+      const aT = [2 * (zT[0] - tgt[0]), 2 * (zT[1] - tgt[1])], back = adjoint(f, zT, aT, Tv, n), g = back.at(-1)[1];
+      const e = 1e-5, gf = [0, 1].map((k) => { const p = z0.slice(), m = z0.slice(); p[k] += e; m[k] -= e; return (loss(p) - loss(m)) / (2 * e); });
+      path(st, v, fw.map((p) => [p[1], p[2]]), COL.route, 3);
+      const upto = Math.round(prog() * n), shown = back.slice(0, upto + 1);
+      if (chk("aRecon")) path(st, v, shown.map((p) => p[0]), COL.ink, 2, [4, 4]);
+      const amax = Math.max(1e-9, ...back.map((p) => Math.hypot(p[1][0], p[1][1]))), unit = (v.x1 - v.x0) * 0.13;
+      const c = st.ctx;
+      for (let k = 0; k <= upto; k += Math.max(1, Math.round(n / 14))) {
+        const [z, a] = back[k], m = Math.hypot(a[0], a[1]); if (m < 1e-12) continue;
+        const L = unit * (0.35 + 0.65 * (m / amax)), p0 = [X(st, v, z[0]), Y(st, v, z[1])], p1 = [X(st, v, z[0] + (a[0] / m) * L), Y(st, v, z[1] + (a[1] / m) * L)];
+        c.strokeStyle = COL.brown; c.lineWidth = 2.4; c.beginPath(); c.moveTo(...p0); c.lineTo(...p1); c.stroke();
+        const ang = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]); c.fillStyle = COL.brown; c.beginPath(); c.moveTo(...p1);
+        c.lineTo(p1[0] - 8 * Math.cos(ang - 0.4), p1[1] - 8 * Math.sin(ang - 0.4)); c.lineTo(p1[0] - 8 * Math.cos(ang + 0.4), p1[1] - 8 * Math.sin(ang + 0.4)); c.closePath(); c.fill();
+      }
+      if (chk("aDesc")) {
+        const eta = 0.15 / Math.max(1, Math.hypot(g[0], g[1]) / 3), z1 = [z0[0] - eta * g[0], z0[1] - eta * g[1]];
+        path(st, v, [z0, z1], COL.ink, 2.5); dot(st, v, z1, COL.ink2, 4);
+        path(st, v, NE.solve(f, z1, Tv, Tv / n, "rk4").pts.map((p) => [p[1], p[2]]), COL.route, 1.5, [2, 4], 0.8);
+        label(st, `new loss ${fmt(loss(z1))} (was ${fmt(loss(z0))})`, 12, st.h - 16);
+      }
+      cross(st, v, tgt, COL.ink); dot(st, v, z0, COL.ink, 6); dot(st, v, zT, COL.route, 6);
+      label(st, "z(0)", X(st, v, z0[0]) + 10, Y(st, v, z0[1]) - 12); label(st, "z(T)", X(st, v, zT[0]) + 10, Y(st, v, zT[1]) - 12); label(st, "target", X(st, v, tgt[0]) + 10, Y(st, v, tgt[1]) + 14);
+      $("aGA").textContent = `(${fmt(g[0], 3)}, ${fmt(g[1], 3)})`; $("aGF").textContent = `(${fmt(gf[0], 3)}, ${fmt(gf[1], 3)})`; $("aMem").textContent = `${n + 1} vs 2`;
+    }
+    draw();
+    onFrame(st.cv, (dt, now) => {
+      if (anim == null) return; const p = Math.min(1, (now - anim) / 2200); $("aProg").value = p; $("aProgO").textContent = Math.round(p * 100) + "%"; draw(); if (p >= 1) anim = null;
+    });
+  }
+
+  /* =================== CLASSIFICATION: MLP vs NEURAL ODE =================== */
+  {
+    const N = 200; let data, mlp, fld, ro, it = 0, running = false, hist = { m: [], n: [] }, ms = { m: 0, n: 0 }, ver = 0, flowCache = null, tAnim = 0;
+    const noise = bind("cNoise", (x) => x.toFixed(2), () => { gen(); resetAll(); }), MH = bind("cMH", null, () => resetAll()), MD = bind("cMD", null, () => resetAll());
+    const NH = bind("cNH", null, () => resetAll()), NS = bind("cNS", null, () => { flowCache = null; drawAll(); }), NT = bind("cNT", (x) => x.toFixed(1), () => { flowCache = null; drawAll(); });
+    const LR = bind("cLR", (x) => (10 ** x).toFixed(3)), TIME = bind("cTime", (x) => x.toFixed(2) + "·T", () => drawN());
+    on("cData", () => { gen(); resetAll(); }); on("cAug", () => resetAll()); on("cNSolver", () => { flowCache = null; drawAll(); });
+    on("cGrid", () => drawN()); on("cRegion", () => drawAll());
+    on("cTrain", () => { running = !running; $("cTrain").textContent = running ? "Pause" : "Train"; }, "click");
+    on("cReset", () => resetAll(), "click");
+    function gen() {
+      const r = NE.rng(42), nz = noise(), name = val("cData"), X = [], y = [];
+      for (let i = 0; i < N; i++) {
+        const c = i % 2; let p;
+        if (name === "rings") { const rad = c ? 1.35 + r() * 0.65 : r() * 0.75, a = r() * 2 * Math.PI; p = [rad * Math.cos(a), rad * Math.sin(a)]; }
+        else if (name === "moons") { const t = r() * Math.PI; p = c ? [1 - Math.cos(t), 0.5 - Math.sin(t)] : [Math.cos(t), Math.sin(t)]; p = [(p[0] - 0.5) * 1.6, (p[1] - 0.25) * 1.6]; }
+        else if (name === "spiral") { const t = 0.15 + r() * 0.85, a = 3.6 * t * Math.PI + c * Math.PI; p = [2.1 * t * Math.cos(a), 2.1 * t * Math.sin(a)]; }
+        else { const sx = r() < 0.5 ? -1 : 1, sy = (c ? -1 : 1) * sx; p = [sx * 1.1 + NE.gauss(r) * 0.35, sy * 1.1 + NE.gauss(r) * 0.35]; }
+        X.push([p[0] + NE.gauss(r) * nz * 1.5, p[1] + NE.gauss(r) * nz * 1.5]); y.push(c);
+      }
+      data = { X, y };
+    }
+    const dim = () => (chk("cAug") ? 3 : 2);
+    function resetAll() {
+      const d = dim(); mlp = new NE.Net([2, ...Array(MD()).fill(MH()), 1], { seed: 3 });
+      fld = new NE.Net([d, NH(), d], { seed: 5, zeroLast: 0.5 }); ro = new NE.Net([d, 1], { seed: 9 });
+      hist = { m: [], n: [] }; it = 0; ver++; flowCache = null; updStats(); drawAll();
+    }
+    const dts = () => Array(NS()).fill(NT() / NS());
+    const lift = (p) => (dim() === 3 ? [p[0], p[1], 0] : [p[0], p[1]]);
+    const predM = (p) => NE.sigmoid(mlp.out(p)[0]);
+    const flow = (p) => NE.odeForward(fld, lift(p), dts(), val("cNSolver")).states;
+    const predN = (p) => NE.sigmoid(ro.out(flow(p).at(-1))[0]);
+    function trainStep() {
+      const lr = 10 ** LR() / (1 + it / 600), m = val("cNSolver"), dt = dts(); let lm = 0, ln = 0, t0 = performance.now();
+      for (let i = 0; i < N; i++) {
+        const hs = mlp.forward(data.X[i]), l = hs.at(-1)[0], p = NE.sigmoid(l), y = data.y[i];
+        lm += -(y * Math.log(p + 1e-12) + (1 - y) * Math.log(1 - p + 1e-12)); mlp.backward(hs, [(p - y) / N]);
+      }
+      mlp.adam(lr); const t1 = performance.now();
+      for (let i = 0; i < N; i++) {
+        const fw = NE.odeForward(fld, lift(data.X[i]), dt, m), hs = ro.forward(fw.states.at(-1)), p = NE.sigmoid(hs.at(-1)[0]), y = data.y[i];
+        ln += -(y * Math.log(p + 1e-12) + (1 - y) * Math.log(1 - p + 1e-12));
+        const gz = ro.backward(hs, [(p - y) / N]); NE.odeBackward(fld, fw, dt, m, { [dt.length]: gz });
+      }
+      fld.adam(lr); ro.adam(lr); const t2 = performance.now();
+      ms.m = 0.8 * ms.m + 0.2 * (t1 - t0); ms.n = 0.8 * ms.n + 0.2 * (t2 - t1);
+      it++; hist.m.push([it, lm / N]); hist.n.push([it, ln / N]); ver++;
+    }
+    const acc = (pred) => data.X.reduce((a, p, i) => a + ((pred(p) > 0.5 ? 1 : 0) === data.y[i] ? 1 : 0), 0) / N;
+    function updStats() {
+      if (!mlp || !fld) return;
+      $("cMAcc").textContent = (acc(predM) * 100).toFixed(1) + "%"; $("cNAcc").textContent = (acc(predN) * 100).toFixed(1) + "%";
+      $("cMPar").textContent = mlp.n; $("cNPar").textContent = fld.n + ro.n;
+      $("cMMs").textContent = it ? ms.m.toFixed(1) : "–"; $("cNMs").textContent = it ? ms.n.toFixed(1) : "–";
+      $("cNfe").textContent = NS() * NE.EVALS[val("cNSolver")];
+    }
+    const chart = lineChart($("lossChart"), { xlabel: "training step", ylabel: "cross-entropy loss", logy: true, title: "Training loss of both models" });
+    const stM = canvas($("cM"), drawM), stN = canvas($("cN"), drawN);
+    const V = view(-2.7, 2.7, -2.7, 2.7);
+    function pointsAt(st, P, W = V) {
+      const c = st.ctx;
+      P.forEach((p, i) => {
+        const x = X(st, W, p[0]), y = Y(st, W, p[1]);
+        if (data.y[i]) { c.fillStyle = COL.bg; c.fillRect(x - 5.5, y - 5.5, 11, 11); c.fillStyle = COL.c1; c.fillRect(x - 3.8, y - 3.8, 7.6, 7.6); }
+        else { c.fillStyle = COL.bg; c.beginPath(); c.arc(x, y, 6, 0, 7); c.fill(); c.fillStyle = COL.c0; c.beginPath(); c.arc(x, y, 4.2, 0, 7); c.fill(); }
+      });
+    }
+    const shade = (p, a = 1) => rgba(p > 0.5 ? COL.c1 : COL.c0, a * (0.08 + 0.5 * Math.abs(p - 0.5)));
+    function drawM() {
+      if (!stM.w || !mlp) return; bg(stM, COL.bg); const c = stM.ctx;
+      if (chk("cRegion")) { const n = 56, cw = stM.w / n, chh = stM.h / n; for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const x = V.x0 + ((i + 0.5) / n) * (V.x1 - V.x0), y = V.y1 - ((j + 0.5) / n) * (V.y1 - V.y0); c.fillStyle = shade(predM([x, y])); c.fillRect(i * cw, j * chh, cw + 0.6, chh + 0.6); } }
+      pointsAt(stM, data.X);
+    }
+    function buildFlow() {
+      const n = 26, corners = [], centres = [];
+      for (let i = 0; i <= n; i++) { corners.push([]); for (let j = 0; j <= n; j++) corners[i].push(flow([V.x0 + (i / n) * (V.x1 - V.x0), V.y0 + (j / n) * (V.y1 - V.y0)])); }
+      for (let i = 0; i < n; i++) { centres.push([]); for (let j = 0; j < n; j++) { const s = flow([V.x0 + ((i + 0.5) / n) * (V.x1 - V.x0), V.y0 + ((j + 0.5) / n) * (V.y1 - V.y0)]); centres[i].push(NE.sigmoid(ro.out(s.at(-1))[0])); } }
+      flowCache = { ver, n, corners, centres, pts: data.X.map(flow) };
+    }
+    const at = (states, tau) => { const s = tau * (states.length - 1), k = Math.min(states.length - 2, Math.floor(s)), w = s - k; if (states.length < 2) return states[0]; const a = states[k], b = states[k + 1]; return [a[0] + (b[0] - a[0]) * w, a[1] + (b[1] - a[1]) * w]; };
+    function drawN() {
+      if (!stN.w || !fld) return; if (!flowCache || flowCache.ver !== ver) buildFlow();
+      const tau = chk("cAnim") ? Math.min(1, tAnim) : TIME(), c = stN.ctx, F = flowCache; bg(stN, COL.bg);
+      const now = F.pts.map((s) => at(s, tau)); // zoom out to follow the points if the flow carries them away
+      const bx = [Math.min(...now.map((p) => p[0])), Math.max(...now.map((p) => p[0]))], by = [Math.min(...now.map((p) => p[1])), Math.max(...now.map((p) => p[1]))];
+      const half = Math.max(2.7, 0.55 * Math.max(bx[1] - bx[0], by[1] - by[0]) + 0.3), cx = half > 2.7 ? (bx[0] + bx[1]) / 2 : 0, cy = half > 2.7 ? (by[0] + by[1]) / 2 : 0;
+      const W = view(cx - half, cx + half, cy - half, cy + half);
+      const P = (s) => [X(stN, W, at(s, tau)[0]), Y(stN, W, at(s, tau)[1])];
+      const cp = F.corners.map((col) => col.map(P));
+      const far = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) > stN.w * 0.3; // a cell torn apart by the flow is skipped
+      if (chk("cRegion")) for (let i = 0; i < F.n; i++) for (let j = 0; j < F.n; j++) {
+        if (far(cp[i][j], cp[i + 1][j + 1]) || far(cp[i + 1][j], cp[i][j + 1])) continue;
+        c.fillStyle = shade(F.centres[i][j]); c.beginPath(); c.moveTo(...cp[i][j]); c.lineTo(...cp[i + 1][j]); c.lineTo(...cp[i + 1][j + 1]); c.lineTo(...cp[i][j + 1]); c.closePath(); c.fill();
+      }
+      if (chk("cGrid")) {
+        c.strokeStyle = rgba(COL.ink, 0.28); c.lineWidth = 1; c.beginPath();
+        for (let i = 0; i <= F.n; i += 2) cp[i].forEach((p, j) => (j && !far(p, cp[i][j - 1]) ? c.lineTo(...p) : c.moveTo(...p)));
+        for (let j = 0; j <= F.n; j += 2) for (let i = 0; i <= F.n; i++) (i && !far(cp[i][j], cp[i - 1][j]) ? c.lineTo(...cp[i][j]) : c.moveTo(...cp[i][j]));
+        c.stroke();
+      }
+      if (tau > 0.999 && dim() === 2) { // the readout is a straight line in z-space
+        const w = ro.p, a = w[0], b = w[1], k = w[2], pts = [];
+        if (Math.abs(b) > 1e-9) pts.push([W.x0, -(a * W.x0 + k) / b], [W.x1, -(a * W.x1 + k) / b]); else pts.push([-k / a, W.y0], [-k / a, W.y1]);
+        path(stN, W, pts, COL.ink, 2, [6, 4]);
+      }
+      pointsAt(stN, now, W);
+      $("cNTag").textContent = `Neural ODE at t = ${(tau * NT()).toFixed(2)}${dim() === 3 ? ", first 2 of 3 dims" : ""}${half > 2.7 ? `, zoomed out ×${(half / 2.7).toFixed(1)}` : ""}`;
+    }
+    function drawAll() { drawM(); drawN(); chart.set([{ name: "MLP", c: "mlp", pts: hist.m }, { name: "Neural ODE", c: "node", pts: hist.n }]); }
+    gen(); resetAll();
+    let frames = 0;
+    onFrame(stN.cv, (dt) => {
+      let dirty = false;
+      if (running) { const t0 = performance.now(); do { trainStep(); } while (performance.now() - t0 < 14); dirty = true; if (it >= 3000) { running = false; $("cTrain").textContent = "Train"; } }
+      if (chk("cAnim") && !reduce) { tAnim += dt / 3; if (tAnim > 1.35) tAnim = 0; flowCache && flowCache.ver === ver ? drawN() : null; }
+      if (dirty && ++frames % 6 === 0) { updStats(); drawAll(); }
+    });
+  }
+
+  /* =================== CROSSING (1-D) =================== */
+  {
+    const NX = 41, xs = Array.from({ length: NX }, (_, i) => -1 + (2 * i) / (NX - 1)), T = 1.5, S = 12;
+    const TG = { neg: (x) => -x, sq: (x) => x * x - 0.5, stretch: (x) => 1.6 * x, sin: (x) => 0.8 * Math.sin(3 * x) };
+    let mlp, fld, it = 0, running = false, hist = { m: [], n: [] };
+    const Hh = bind("xH", null, () => reset());
+    on("xTarget", () => reset()); on("xAug", () => reset()); on("xJumps", () => draw());
+    on("xTrain", () => { running = !running; $("xTrain").textContent = running ? "Pause" : "Train"; }, "click"); on("xReset", () => reset(), "click");
+    const d = () => (chk("xAug") ? 2 : 1), dts = Array(S).fill(T / S);
+    const lift = (x) => (d() === 2 ? [x, 0] : [x]);
+    function reset() { mlp = new NE.Net([1, Hh(), Hh(), 1], { seed: 4 }); fld = new NE.Net([d(), Hh(), d()], { seed: 6, zeroLast: 0.5 }); it = 0; hist = { m: [], n: [] }; draw(); }
+    function step() {
+      const tg = TG[val("xTarget")]; let lm = 0, ln = 0;
+      for (const x of xs) {
+        const hs = mlp.forward([x]), e = hs.at(-1)[0] - tg(x); lm += e * e; mlp.backward(hs, [(2 * e) / NX]);
+        const fw = NE.odeForward(fld, lift(x), dts, "rk4"), zT = fw.states.at(-1), en = zT[0] - tg(x); ln += en * en;
+        const g = new Float64Array(d()); g[0] = (2 * en) / NX; NE.odeBackward(fld, fw, dts, "rk4", { [S]: g });
+      }
+      const lr = 0.01 / (1 + it / 600); mlp.adam(lr); fld.adam(lr); it++; hist.m.push([it, lm / NX]); hist.n.push([it, ln / NX]);
+    }
+    const stT = canvas($("xT"), draw), stF = canvas($("xF"), draw);
+    const chart = lineChart($("xChart"), { xlabel: "training step", ylabel: "mean squared error", logy: true, title: "Fit error of both models" });
+    const VT = view(-0.08 * T, T * 1.08, -2, 2), VF = view(-1.15, 1.15, -2, 2);
+    function draw() {
+      if (!stT.w || !mlp) return; const tg = TG[val("xTarget")];
+      bg(stT, COL.bg); axesCross(stT, VT);
+      const starts = Array.from({ length: 13 }, (_, i) => -1 + i / 6);
+      if (chk("xJumps")) for (const x of starts) path(stT, VT, [[0, x], [T, mlp.out([x])[0]]], COL.mlp, 1.4, [5, 4], 0.75);
+      starts.forEach((x, i) => {
+        const s = NE.odeForward(fld, lift(x), dts, "rk4").states, col = mix(COL.bg, COL.node, 0.3 + (0.7 * i) / 12);
+        const c = stT.ctx; c.strokeStyle = col; c.lineWidth = 2.4; c.beginPath(); s.forEach((z, k) => { const px = X(stT, VT, k * (T / S)), py = Y(stT, VT, z[0]); k ? c.lineTo(px, py) : c.moveTo(px, py); }); c.stroke();
+        dot(stT, VT, [T, tg(x)], COL.ink, 2.6, false);
+      });
+      label(stT, "t = 0", X(stT, VT, 0) + 6, stT.h - 14, COL.ink2); label(stT, "t = T", X(stT, VT, T) - 6, stT.h - 14, COL.ink2, "right");
+      label(stT, "black dots: targets at t = T", 10, 50, COL.ink2);
+      bg(stF, COL.bg); axesCross(stF, VF);
+      const grid = Array.from({ length: 81 }, (_, i) => -1.1 + (2.2 * i) / 80);
+      path(stF, VF, grid.map((x) => [x, tg(x)]), COL.ink, 2, [6, 4]);
+      path(stF, VF, grid.map((x) => [x, mlp.out([x])[0]]), COL.mlp, 2.5);
+      path(stF, VF, grid.map((x) => [x, NE.odeForward(fld, lift(x), dts, "rk4").states.at(-1)[0]]), COL.node, 2.5);
+      label(stF, "target (dashed)", 10, 50, COL.ink); label(stF, "MLP", 10, 68, COL.mlp); label(stF, "Neural ODE", 10, 86, COL.node);
+      chart.set([{ name: "MLP", c: "mlp", pts: hist.m }, { name: "Neural ODE", c: "node", pts: hist.n }]);
+      $("xMM").textContent = hist.m.length ? fmt(hist.m.at(-1)[1]) : "–"; $("xNM").textContent = hist.n.length ? fmt(hist.n.at(-1)[1]) : "–";
+    }
+    reset();
+    let frames = 0;
+    onFrame(stT.cv, () => {
+      if (!running) return; const t0 = performance.now(); do { step(); } while (performance.now() - t0 < 12);
+      if (it >= 2500) { running = false; $("xTrain").textContent = "Train"; }
+      if (++frames % 4 === 0) draw();
+    });
+  }
+
+  /* =================== IRREGULAR TIME SERIES =================== */
+  {
+    const SYS = {
+      spiral: { f: (t, z) => [-0.08 * z[0] - 1.0 * z[1], 1.0 * z[0] - 0.08 * z[1]], z0: [2.2, 0], T: 16 },
+      vdp: { f: (t, z) => [z[1], (1 - z[0] * z[0]) * z[1] - z[0]], z0: [0.4, 0], T: 18 },
+      pend: { f: (t, z) => [z[1], -1.3 * Math.sin(z[0]) - 0.04 * z[1]], z0: [2.3, 0], T: 16 },
+    };
+    let sys, truth, obs, mlp, fld, it = 0, running = false, hist = { m: [], n: [] }, seed = 1;
+    const Nn = bind("sN", null, () => newData()), irr = bind("sIrr", (x) => x.toFixed(2), () => newData()), nz = bind("sNoise", (x) => x.toFixed(2), () => newData()), frac = bind("sTrainFrac", (x) => Math.round(x * 100) + "%", () => newData());
+    on("sSys", () => newData()); on("sTrue", () => draw());
+    on("sTrain", () => { running = !running; $("sTrain").textContent = running ? "Pause" : "Train"; }, "click"); on("sReset", () => { seed++; newData(); }, "click");
+    const truthAt = (t) => { const k = Math.min(truth.length - 1, Math.max(0, Math.round(t / 0.01))); return [truth[k][1], truth[k][2]]; };
+    function newData() {
+      sys = SYS[val("sSys")]; truth = NE.solve(sys.f, sys.z0, sys.T, 0.01, "rk4").pts;
+      const r = NE.rng(seed * 97 + 3), n = Nn(), Tt = frac() * sys.T, rnd = Array.from({ length: n - 1 }, () => r() * Tt).sort((a, b) => a - b);
+      const times = [0, ...Array.from({ length: n - 1 }, (_, i) => (1 - irr()) * (((i + 1) * Tt) / (n - 1)) + irr() * rnd[i])].sort((a, b) => a - b);
+      obs = times.map((t, i) => { const z = truthAt(t); return { t, z: i === 0 ? z : [z[0] + NE.gauss(r) * nz(), z[1] + NE.gauss(r) * nz()] }; });
+      mlp = new NE.Net([1, 32, 32, 2], { seed: 2 }); fld = new NE.Net([2, 24, 2], { seed: 8, zeroLast: 0.5 }); it = 0; hist = { m: [], n: [] }; draw();
+    }
+    const tin = (t) => [(2 * t) / sys.T - 1];
+    function grid(times, hmax) { // step list covering the sorted times, and the state index of each time
+      const dts = [], idx = [0]; let k = 0;
+      for (let i = 1; i < times.length; i++) { const span = times[i] - times[i - 1], m = Math.max(1, Math.ceil(span / hmax - 1e-9)); for (let j = 0; j < m; j++) dts.push(span / m); k += m; idx.push(k); }
+      return { dts, idx };
+    }
+    function step() {
+      const horizon = Math.min(1, 0.3 + it / 400), Tt = frac() * sys.T, use = obs.filter((o) => o.t <= horizon * Tt + 1e-9);
+      let lm = 0; for (const o of obs) { const hs = mlp.forward(tin(o.t)), p = hs.at(-1), e = [p[0] - o.z[0], p[1] - o.z[1]]; lm += e[0] ** 2 + e[1] ** 2; mlp.backward(hs, [(2 * e[0]) / obs.length, (2 * e[1]) / obs.length]); }
+      mlp.adam(0.01 / (1 + it / 800));
+      const g = grid(use.map((o) => o.t), 0.25), fw = NE.odeForward(fld, obs[0].z, g.dts, "rk4"), gs = {}; let ln = 0;
+      use.forEach((o, i) => { const z = fw.states[g.idx[i]], e = [z[0] - o.z[0], z[1] - o.z[1]]; if (!isFinite(e[0])) return; ln += e[0] ** 2 + e[1] ** 2; if (i) gs[g.idx[i]] = [(2 * e[0]) / use.length, (2 * e[1]) / use.length]; });
+      NE.odeBackward(fld, fw, g.dts, "rk4", gs); fld.adam(0.012 / (1 + it / 800));
+      it++; hist.m.push([it, lm / obs.length]); hist.n.push([it, ln / use.length]);
+    }
+    const stP = canvas($("sP"), draw), stX = canvas($("sX"), draw);
+    const chart = lineChart($("sChart"), { xlabel: "training step", ylabel: "training loss (MSE)", logy: true, title: "Training loss of both models" });
+    const VP = view(-3, 3, -3, 3);
+    function draw() {
+      if (!stP.w || !mlp) return;
+      const ts = Array.from({ length: 321 }, (_, i) => (i * sys.T) / 320), Tt = frac() * sys.T;
+      const pm = ts.map((t) => mlp.out(tin(t))), sn = NE.solve((t, z) => fld.out(z), obs[0].z, sys.T, 0.05, "rk4").pts, pn = ts.map((t) => { const k = Math.min(sn.length - 1, Math.round(t / 0.05)); return [sn[k][1], sn[k][2]]; });
+      const tr = ts.map(truthAt);
+      bg(stP, COL.bg); axesCross(stP, VP);
+      if (chk("sTrue")) path(stP, VP, tr, COL.ink, 1.6, [5, 4], 0.7);
+      path(stP, VP, pm, COL.mlp, 2.2); path(stP, VP, pn, COL.node, 2.5);
+      obs.forEach((o) => dot(stP, VP, o.z, COL.ink, 3.4));
+      label(stP, "MLP of time", 10, 50, COL.mlp); label(stP, "Neural ODE", 10, 68, COL.node); label(stP, "dots: observations", 10, 86, COL.ink2);
+      const VX = view(-0.03 * sys.T, sys.T * 1.03, -3, 3), c = stX.ctx; bg(stX, COL.bg);
+      c.fillStyle = rgba(COL.c0, 0.12); c.fillRect(X(stX, VX, 0), 0, X(stX, VX, Tt) - X(stX, VX, 0), stX.h); axesCross(stX, VX);
+      if (chk("sTrue")) path(stX, VX, ts.map((t, i) => [t, tr[i][0]]), COL.ink, 1.6, [5, 4], 0.7);
+      path(stX, VX, ts.map((t, i) => [t, pm[i][0]]), COL.mlp, 2.2); path(stX, VX, ts.map((t, i) => [t, pn[i][0]]), COL.node, 2.5);
+      obs.forEach((o) => dot(stX, VX, [o.t, o.z[0]], COL.ink, 3.2));
+      label(stX, "training window", X(stX, VX, Tt) - 8, stX.h - 14, COL.ink2, "right"); label(stX, "extrapolation", X(stX, VX, Tt) + 8, stX.h - 14, COL.ink2);
+      const rms = (pred, inside) => { let s = 0, n = 0; ts.forEach((t, i) => { if (t <= Tt === inside) { s += (pred[i][0] - tr[i][0]) ** 2 + (pred[i][1] - tr[i][1]) ** 2; n++; } }); return n ? Math.sqrt(s / n) : NaN; };
+      $("sMIn").textContent = fmt(rms(pm, true)); $("sNIn").textContent = fmt(rms(pn, true));
+      $("sMOut").textContent = frac() < 1 ? fmt(rms(pm, false)) : "–"; $("sNOut").textContent = frac() < 1 ? fmt(rms(pn, false)) : "–";
+      chart.set([{ name: "MLP of time", short: "MLP", c: "mlp", pts: hist.m }, { name: "Neural ODE", c: "node", pts: hist.n }]);
+    }
+    newData();
+    let frames = 0;
+    onFrame(stP.cv, () => {
+      if (!running) return; const t0 = performance.now(); do { step(); } while (performance.now() - t0 < 12);
+      if (it >= 4000) { running = false; $("sTrain").textContent = "Train"; }
+      if (++frames % 5 === 0) draw();
+    });
+  }
+}

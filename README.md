@@ -139,10 +139,15 @@ examples/notebooks/
 ├── 04_kuramoto_sync.ipynb      # order parameter, sync phase transition, unit-circle snapshots
 ├── 05_neural_ode.ipynb         # Euler vs RK4 convergence order, backprop through the solver
 ├── 06_synthetic_multitask.ipynb  # the full HierarchicalKuramotoODE, three heads, ablations
-└── 07_stew_real_experiment.ipynb # real STEW windows, subject-disjoint GAT vs. full training
+├── 07_stew_real_experiment.ipynb # real STEW windows, subject-disjoint GAT vs. full training
+└── 08_neural_ode_explained.ipynb  # Neural ODEs from scratch: ResNet→ODE, solvers/NFE, adjoint, MLP vs. (augmented) Neural ODE
 ```
 
-Notebooks 01-06 use a sparse, blobless clone so they skip the bundled dataset entirely; 07 needs the real recordings, so it clones the full history (or accepts a Google Drive path instead, if you already have your own STEW copy). All seven were executed end-to-end while writing this README, produce their own plots, and report honestly modest STEW accuracy on the small, fast configuration they run by default — see each notebook's closing cell for how to scale up to the full protocol.
+Notebooks 01-06 and 08 use a sparse, blobless clone so they skip the bundled dataset entirely; 07 needs the real recordings, so it clones the full history (or accepts a Google Drive path instead, if you already have your own STEW copy). Notebooks 01-07 were executed end-to-end while writing this README, produce their own plots, and report honestly modest STEW accuracy on the small, fast configuration they run by default — see each notebook's closing cell for how to scale up to the full protocol. Notebook 08 runs on CPU in about 20 seconds.
+
+### Interactive Neural ODE site
+
+[`docs/`](docs/index.html) is a self-contained GitHub Pages site (enable Pages from the `main` branch, `/docs` folder) that explains Neural ODEs with live, in-browser computation: the repository's Kuramoto–GRAND idea on the 14 × 5 electrode-band graph, ResNet → ODE, a vector-field and solver playground, the adjoint method with a gradient check, and an MLP trained side by side with a Neural ODE (classification, the no-crossing limit, irregular time series). Its small engine (`docs/engine.js`) backpropagates exactly through Euler, midpoint and RK4 steps. To preview it locally, run `python -m http.server --directory docs` and open http://localhost:8000.
 
 ### Architecture report
 
@@ -198,4 +203,4 @@ python reports/analyze_ratings_correlation.py --data-root dataset --ratings rati
 
 ### Интерактивные ноутбуки Colab
 
-В [`examples/notebooks/`](examples/notebooks/) для каждой идеи выше есть отдельный самодостаточный Jupyter-ноутбук, рассчитанный на запуск прямо в Google Colab (у каждого есть значок «Open in Colab»), а не на чтение как скрипт: 01 — распространение сигнала по иерархическому графу без обучения, 02 — обучаемый segment softmax в `EdgeAttention`, 03 — диффузия признаков в духе GRAND, 04 — синхронизация Курамото и переход через параметр порядка, 05 — сходимость Euler/RK4 и обратное распространение через решатель, 06 — полная модель `HierarchicalKuramotoODE` с тремя головами и абляциями, 07 — обучение GAT и полной модели на реальных окнах STEW с групповым разбиением по испытуемым. Ноутбуки 01–06 используют разреженное клонирование без бандла STEW; 07 клонирует полную историю (либо принимает путь к собственной копии STEW на Google Drive). Все семь были выполнены целиком при подготовке этого README и сохраняют собственные графики.
+В [`examples/notebooks/`](examples/notebooks/) для каждой идеи выше есть отдельный самодостаточный Jupyter-ноутбук, рассчитанный на запуск прямо в Google Colab (у каждого есть значок «Open in Colab»), а не на чтение как скрипт: 01 — распространение сигнала по иерархическому графу без обучения, 02 — обучаемый segment softmax в `EdgeAttention`, 03 — диффузия признаков в духе GRAND, 04 — синхронизация Курамото и переход через параметр порядка, 05 — сходимость Euler/RK4 и обратное распространение через решатель, 06 — полная модель `HierarchicalKuramotoODE` с тремя головами и абляциями, 07 — обучение GAT и полной модели на реальных окнах STEW с групповым разбиением по испытуемым, 08 — Neural ODE с нуля: ResNet → ODE, решатели и NFE, сопряжённый метод, сравнение MLP с обычной и аугментированной Neural ODE. Интерактивный сайт с теми же экспериментами находится в [`docs/`](docs/index.html) (GitHub Pages). Ноутбуки 01–06 и 08 используют разреженное клонирование без бандла STEW; 07 клонирует полную историю (либо принимает путь к собственной копии STEW на Google Drive). Ноутбуки 01–07 были выполнены целиком при подготовке этого README, 08 — при его добавлении; все сохраняют собственные графики.

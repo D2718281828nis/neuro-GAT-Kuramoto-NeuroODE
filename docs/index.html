@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neural ODE explorer</title>
+<meta name="claude:search" content="An interactive, illustrated guide to Neural ordinary differential equations and to the Kuramoto-graph Neural ODE in the neuro-GAT-Kuramoto-NeuroODE repository. Visitors drag sliders, pick solvers and fields from lists, and toggle checkboxes to watch vector fields, solver steps, the adjoint method and live in-browser training of an MLP against a Neural ODE. It looks like a survey map: pale sea-blue flow fields with brown contour streamlines and magenta trajectory routes. Also a tutorial, explainer, playground or demo of continuous-depth networks.">
+<meta name="description" content="Interactive guide to Neural ODEs: vector fields, solvers, the adjoint method, MLP vs Neural ODE trained live in the browser, and the Kuramoto-graph Neural ODE of neuro-GAT-Kuramoto-NeuroODE.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<style>
+:root{color-scheme:light;--bg:#fbfbf2;--sea:#bfe3ee;--sea2:#dff1f6;--ink:#13242e;--ink2:#4a5d68;--rule:#d7dccf;--brown:#a8551b;--route:#d6127e;--mlp:#257de0;--node:#d6127e;--c0:#0e7c9c;--c1:#a8551b;--panel:#ffffff;--s1:#257de0;--s2:#f47230;--s3:#00b894}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0d1c24;--sea:#12313d;--sea2:#0f2630;--ink:#e6efe9;--ink2:#9fb3bb;--rule:#24404c;--brown:#d08a52;--route:#f0559e;--mlp:#338ced;--node:#f0559e;--c0:#3aa4c4;--c1:#c97a3e;--panel:#10242d;--s1:#338ced;--s2:#e76624;--s3:#00a888}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0d1c24;--sea:#12313d;--sea2:#0f2630;--ink:#e6efe9;--ink2:#9fb3bb;--rule:#24404c;--brown:#d08a52;--route:#f0559e;--mlp:#338ced;--node:#f0559e;--c0:#3aa4c4;--c1:#c97a3e;--panel:#10242d;--s1:#338ced;--s2:#e76624;--s3:#00a888}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px;scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 Overpass,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-weight:800;line-height:1.08;margin:0 0 .5em}
+h1{font-size:clamp(34px,5vw,52px)}
+h2{font-size:clamp(28px,3.6vw,40px)}
+h3{font-size:clamp(20px,2.2vw,24px);margin-top:1.6em}
+p{margin:0 0 1em;max-width:68ch}
+a{color:var(--route)}
+img,canvas,svg{max-width:100%;display:block}
+code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.92em;overflow-wrap:anywhere}
+pre{overflow-x:auto}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+.lead{font-size:18px;color:var(--ink2)}
+/* hero: the flow field is the picture, the text sits in a map-legend panel */
+#top{position:relative;min-height:min(86vh,760px);background:var(--sea);overflow:hidden;display:flex;align-items:flex-end}
+#hero{position:absolute;inset:0;width:100%;height:100%}
+.legend{position:relative;margin:max(5vw,16px);max-width:520px;background:var(--bg);border:1px solid var(--rule);border-radius:6px;padding:clamp(20px,3vw,32px);box-shadow:0 10px 30px rgb(0 0 0/.12)}
+.legend p{color:var(--ink2)}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;color:var(--ink2);margin-top:6px}
+.key span{display:inline-flex;align-items:center;gap:8px}
+.key i{display:inline-block;width:22px;height:3px;border-radius:2px}
+nav.scroll{position:sticky;top:0;z-index:5;display:flex;gap:4px;overflow-x:auto;background:var(--bg);border-bottom:1px solid var(--rule);padding:6px max(5vw,16px)}
+nav.scroll a{flex:none;color:var(--ink);text-decoration:none;font-weight:600;padding:10px 12px;border-radius:4px;min-height:44px;display:flex;align-items:center}
+nav.scroll a:hover,nav.scroll a:focus-visible{background:var(--sea)}
+.alt{background:var(--sea2)}
+/* demo: picture left, legend-like control panel right */
+.demo{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:clamp(16px,2.5vw,32px);align-items:start;margin:18px 0 8px}
+@media(max-width:860px){.demo{grid-template-columns:minmax(0,1fr)}}
+.pic{display:grid;gap:12px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@media(max-width:520px){.two{grid-template-columns:minmax(0,1fr)}}
+.map{position:relative;background:var(--sea);border:1px solid var(--rule);border-radius:6px;overflow:hidden}
+.map canvas{width:100%;aspect-ratio:1/1;touch-action:none}
+.map.wide canvas{aspect-ratio:16/9}
+.map .tag{position:absolute;left:10px;top:8px;font-size:13px;font-weight:600;color:var(--ink);background:var(--bg);padding:2px 8px;border-radius:3px;opacity:.92}
+.cap{font-size:14px;color:var(--ink2);margin:0}
+.ctl{background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:18px}
+.ctl h4{margin:0 0 6px;font-size:15px;font-weight:800}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;margin:4px 0 10px}
+.row label{font-size:15px}
+.row output{font-variant-numeric:tabular-nums;font-weight:600;font-size:15px}
+.row input[type=range]{grid-column:1/-1}
+input[type=range]{width:100%;height:28px;accent-color:var(--route);margin:0}
+select{font:inherit;font-size:16px;width:100%;min-height:44px;padding:6px 10px;border:1px solid var(--rule);border-radius:4px;background:var(--bg);color:var(--ink);grid-column:1/-1}
+.chk{display:flex;align-items:center;gap:10px;min-height:40px;font-size:15px;cursor:pointer}
+.chk input{width:20px;height:20px;accent-color:var(--route);flex:none}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+button{font:inherit;font-weight:700;font-size:15px;min-height:44px;padding:8px 16px;border-radius:4px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);cursor:pointer}
+button.sec{background:transparent;color:var(--ink)}
+:focus-visible{outline:3px solid var(--route);outline-offset:2px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin:12px 0 0}
+.stat{border-top:2px solid var(--rule);padding-top:6px}
+.stat b{display:block;font-size:24px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.2}
+.stat span{font-size:13px;color:var(--ink2)}
+.stat.m b{color:var(--mlp)}.stat.n b{color:var(--node)}
+.chart{position:relative;background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:10px 10px 4px}
+.chart svg{width:100%;height:240px;overflow:visible}
+.chart .tip{position:absolute;pointer-events:none;background:var(--bg);border:1px solid var(--rule);border-radius:4px;padding:4px 8px;font-size:13px;display:none;white-space:nowrap;z-index:2}
+.chart .lg{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--ink2);padding:2px 4px 6px}
+.chart .lg span{display:inline-flex;align-items:center;gap:6px}
+.chart .lg i{width:16px;height:3px;border-radius:2px;display:inline-block}
+.eq{overflow-x:auto;padding:4px 0;margin:6px 0 14px}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0;counter-reset:s;margin:20px 0}
+.steps div{position:relative;padding:14px 16px 14px 16px;border-left:3px solid var(--brown);background:var(--panel);margin:0 6px 6px 0}
+.steps b{display:block;font-weight:800}
+.steps span{font-size:14px;color:var(--ink2)}
+.note{border-left:3px solid var(--route);padding:8px 14px;background:var(--panel);font-size:15px;max-width:72ch;margin:12px 0}
+.tw{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--rule)}
+th{font-weight:800}
+td:first-child{font-weight:600}
+.big{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:14px;margin:18px 0}
+.big div{border-top:3px solid var(--rule);padding-top:8px}
+.big b{display:block;font-size:clamp(30px,4vw,44px);font-weight:800;line-height:1.05}
+.big div.hl{border-top-color:var(--route)}
+.big span{font-size:14px;color:var(--ink2)}
+.barrow{display:grid;grid-template-columns:3.2em minmax(0,1fr) 3em;gap:8px;align-items:center;font-size:14px;margin:4px 0}
+.barrow div{height:12px;background:var(--rule);border-radius:2px;overflow:hidden}
+.barrow div i{display:block;height:100%;background:var(--c0);border-radius:0 4px 4px 0}
+footer{background:var(--ink);color:var(--bg)}
+footer a{color:var(--bg)}
+footer p{color:var(--bg);opacity:.85}
+ul.refs{padding-left:1.2em;max-width:80ch}ul.refs li{margin:6px 0}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;font-weight:800}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header id="top">
+  <canvas id="hero" aria-hidden="true"></canvas>
+  <div class="legend">
+    <h1>Neural ODE, step by step</h1>
+    <p>A neural network that does not stack layers but learns a <b>velocity field</b>, then lets the data flow along it. Every picture on this page is computed live in your browser: drag the sliders, switch the solvers, and train an MLP against a Neural ODE side by side.</p>
+    <p>It also explains the model behind <a href="https://github.com/D2718281828nis/neuro-GAT-Kuramoto-NeuroODE">neuro-GAT-Kuramoto-NeuroODE</a>: EEG rhythms as coupled oscillators on a graph.</p>
+    <div class="key"><span><i style="background:var(--brown)"></i>streamlines of a random network field f<sub>θ</sub></span><span><i style="background:var(--route)"></i>RK4 trajectories with solver steps</span></div>
+  </div>
+</header>
+
+<nav class="scroll" aria-label="Sections">
+  <a href="#repo">The repository idea</a>
+  <a href="#resnet">From ResNet to ODE</a>
+  <a href="#field">Vector-field playground</a>
+  <a href="#solvers">Solvers and cost</a>
+  <a href="#adjoint">Training: the adjoint</a>
+  <a href="#classify">MLP vs Neural ODE</a>
+  <a href="#cross">Trajectories can't cross</a>
+  <a href="#series">Irregular time series</a>
+  <a href="#compare">Summary</a>
+  <a href="#notebook">Notebook</a>
+</nav>
+
+<!-- ============================ 1. REPOSITORY ============================ -->
+<section class="band" id="repo">
+<div class="wrap">
+  <h2>The repository: EEG rhythms as coupled oscillators, integrated by a Neural ODE</h2>
+  <p class="lead">neuro-GAT-Kuramoto-NeuroODE classifies mental workload from 14-channel EEG (the STEW dataset: rest vs. a multitasking test). Instead of a stack of graph layers, it evolves a hidden state on a brain-rhythm graph with a learned differential equation, then reads the result out.</p>
+
+  <div class="steps">
+    <div><b>1 · EEG window</b><span>14 Emotiv channels, 128 Hz, 4-second windows with 50% overlap</span></div>
+    <div><b>2 · Rhythm features</b><span>for δ θ α β γ bands: log and relative power, amplitude, phase, spectral entropy</span></div>
+    <div><b>3 · Hierarchical graph</b><span>14 electrodes × 5 bands = 70 nodes; spatial same-band edges plus cross-frequency edges inside an electrode</span></div>
+    <div><b>4 · Encoder</b><span>band-specific projection to a hidden state z<sub>0</sub>; latent coordinate 0 is an angle (phase)</span></div>
+    <div><b>5 · Neural ODE</b><span>dz/dt = g × Kuramoto + (1 − g) × GRAND diffusion + residual, solved with RK4</span></div>
+    <div><b>6 · Readout</b><span>attention pooling over bands, then electrodes; heads for workload class, node features and links</span></div>
+  </div>
+
+  <p>The vector field that the ODE solver integrates, for node <i>i</i> with hidden state <i>h<sub>i</sub></i> and phase <i>φ<sub>i</sub></i> = latent coordinate 0:</p>
+  <div class="eq">$$\frac{d\varphi_i}{dt}=\omega_\theta(h_i)+K_s\!\!\sum_{j\in\mathcal N_{\text{space}}(i)}\!\!\alpha_{ij}\sin(\varphi_j-\varphi_i)+K_{cf}\!\!\sum_{j\in\mathcal N_{\text{band}}(i)}\!\!\alpha_{ij}\sin(\varphi_j-\varphi_i)$$</div>
+  <div class="eq">$$\frac{dh_i}{dt}=g_i\odot\text{Kuramoto}_i+(1-g_i)\odot\sum_j\alpha_{ij}(h_j-h_i)+\text{residual}$$</div>
+  <p>Kuramoto coupling pulls the phases of connected rhythms together (synchronisation). GRAND diffusion averages the hidden features over neighbours; in the repository it acts on every coordinate, the phase included, which it treats as a plain number. A learned gate <i>g</i> mixes the two per node, and graph attention <i>α<sub>ij</sub></i> decides which neighbours count. The simulation below runs a simplified version on the real 14 × 5 graph with hand-set parameters (nothing is learned here, and diffusion acts only on the amplitude), so you can see what each term does.</p>
+
+  <div class="demo">
+    <div class="pic">
+      <div class="map wide"><canvas id="kuraC" aria-label="Phase of every rhythm node on the 14 by 5 electrode-band graph"></canvas><span class="tag">70 rhythm nodes: needle = phase, fill = diffused amplitude</span></div>
+      <div class="chart" id="kuraChart"></div>
+    </div>
+    <div class="ctl">
+      <h4>Coupling</h4>
+      <div class="row"><label for="kKs">Spatial coupling K<sub>s</sub></label><output id="kKsO"></output><input id="kKs" type="range" min="0" max="6" step="0.1" value="2.5"></div>
+      <div class="row"><label for="kKcf">Cross-frequency coupling K<sub>cf</sub></label><output id="kKcfO"></output><input id="kKcf" type="range" min="0" max="6" step="0.1" value="0.6"></div>
+      <div class="row"><label for="kGate">Gate g (1 = pure Kuramoto, 0 = pure diffusion)</label><output id="kGateO"></output><input id="kGate" type="range" min="0" max="1" step="0.05" value="0.7"></div>
+      <div class="row"><label for="kSpread">Natural-frequency spread σ</label><output id="kSpreadO"></output><input id="kSpread" type="range" min="0" max="2" step="0.05" value="0.4"></div>
+      <h4>Graph</h4>
+      <div class="row"><label for="kGraph">Spatial edges</label><select id="kGraph"><option value="chain">Chain in channel order (repository default)</option><option value="montage" selected>Nearest scalp neighbours (3 per electrode)</option><option value="none">None</option></select></div>
+      <div class="row"><label for="kFreq">Natural frequencies</label><select id="kFreq"><option value="equal">Equal for all bands</option><option value="band">Grow with band (δ slowest, γ fastest)</option></select></div>
+      <label class="chk"><input id="kCross" type="checkbox" checked> Cross-frequency edges inside each electrode</label>
+      <label class="chk"><input id="kEdges" type="checkbox" checked> Draw spatial edges</label>
+      <div class="btns"><button id="kPlay">Pause</button><button id="kReset" class="sec">New random phases</button></div>
+      <p class="cap">The order parameter r = |mean e<sup>iφ</sup>| is 1 when the phases agree and close to 0 when they are scattered. Try g = 0: phases drift apart while the amplitudes smooth out.</p>
+    </div>
+  </div>
+  <p class="note">This is a research prototype. The real-data workload results in the repository are preliminary and are not yet evidence that the model works on STEW; the page explains the method, not a benchmark.</p>
+</div>
+</section>
+
+<!-- ============================ 2. RESNET -> ODE ============================ -->
+<section class="band alt" id="resnet">
+<div class="wrap">
+  <h2>A residual network is Euler's method in disguise</h2>
+  <p class="lead">A residual block adds a small correction to its input. Written with a step size, it is exactly one step of Euler's method for an ODE. Take more, thinner blocks and the path of the hidden state turns into a smooth curve: the Neural ODE.</p>
+  <div class="eq">$$\underbrace{h_{k+1}=h_k+\Delta t\,f_\theta(h_k)}_{\text{residual block, }L\text{ layers, }\Delta t=T/L}\quad\xrightarrow{\;L\to\infty\;}\quad\underbrace{\frac{dh}{dt}=f_\theta\big(h(t),t\big),\quad h(T)=h(0)+\int_0^T f_\theta\,dt}_{\text{Neural ODE}}$$</div>
+  <div class="demo">
+    <div class="pic">
+      <div class="map"><canvas id="resC" aria-label="Residual network hidden-state paths compared to the continuous ODE flow"></canvas><span class="tag">input space: residual jumps vs. continuous flow</span></div>
+    </div>
+    <div class="ctl">
+      <div class="row"><label for="rL">Number of residual layers L</label><output id="rLO"></output><input id="rL" type="range" min="1" max="64" step="1" value="4"></div>
+      <div class="row"><label for="rT">Total "depth" T</label><output id="rTO"></output><input id="rT" type="range" min="0.5" max="6" step="0.1" value="3"></div>
+      <div class="row"><label for="rField">Field f<sub>θ</sub></label><select id="rField"><option value="spiral" selected>Damped rotation</option><option value="vdp">Van der Pol limit cycle</option><option value="net">Random neural network</option></select></div>
+      <label class="chk"><input id="rCont" type="checkbox" checked> Show the continuous solution</label>
+      <label class="chk"><input id="rCloud" type="checkbox"> Many inputs at once</label>
+      <div class="stats"><div class="stat"><b id="rErr">–</b><span>mean distance from the ODE at depth T</span></div><div class="stat"><b id="rPar">–</b><span>parameters: one shared f<sub>θ</sub>, any L</span></div></div>
+      <p class="cap">With L = 1 the "network" jumps straight to a wrong place. By L ≈ 32 the jumps lie on the curve. A ResNet has separate weights per layer; a Neural ODE shares one f<sub>θ</sub> across the whole depth, so its parameter count does not grow with L.</p>
+    </div>
+  </div>
+</div>
+</section>
+
+<!-- ============================ 3. FIELD PLAYGROUND ============================ -->
+<section class="band" id="field">
+<div class="wrap">
+  <h2>Vector-field playground: a Neural ODE is a flow</h2>
+  <p class="lead">The network f<sub>θ</sub> gives a velocity at every point. Its "forward pass" is to start at the input and follow the arrows for time T. Click or tap the map to choose a start point.</p>
+  <div class="demo">
+    <div class="pic">
+      <div class="map"><canvas id="fC" aria-label="Vector field with a trajectory computed by the chosen solver"></canvas><span class="tag" id="fTag">click to place the start point</span></div>
+    </div>
+    <div class="ctl">
+      <div class="row"><label for="fField">Field</label><select id="fField"><option value="spiral">Damped rotation (linear)</option><option value="saddle">Saddle (linear)</option><option value="vdp">Van der Pol limit cycle</option><option value="pend">Damped pendulum</option><option value="net" selected>Random neural network f<sub>θ</sub></option></select></div>
+      <div class="row"><label for="fA" id="fAL">a</label><output id="fAO"></output><input id="fA" type="range" min="0" max="1" step="0.01" value="0.5"></div>
+      <div class="row"><label for="fB" id="fBL">b</label><output id="fBO"></output><input id="fB" type="range" min="0" max="1" step="0.01" value="0.5"></div>
+      <div class="row"><label for="fSolver">Solver</label><select id="fSolver"><option value="euler">Euler (order 1, 1 eval/step)</option><option value="midpoint">Midpoint (order 2, 2 evals/step)</option><option value="rk4" selected>RK4 (order 4, 4 evals/step)</option><option value="adaptive">Adaptive RK23 (tolerance-controlled)</option></select></div>
+      <div class="row" id="fHRow"><label for="fH">Step size h</label><output id="fHO"></output><input id="fH" type="range" min="0.02" max="1" step="0.01" value="0.3"></div>
+      <div class="row" id="fTolRow" hidden><label for="fTol">Tolerance</label><output id="fTolO"></output><input id="fTol" type="range" min="-6" max="-1" step="0.25" value="-3"></div>
+      <div class="row"><label for="fT">Integration time T</label><output id="fTO"></output><input id="fT" type="range" min="0.2" max="12" step="0.1" value="5"></div>
+      <label class="chk"><input id="fArrows" type="checkbox" checked> Arrows of f</label>
+      <label class="chk"><input id="fFlow" type="checkbox"> Animated particles</label>
+      <label class="chk"><input id="fSteps" type="checkbox" checked> Solver steps as dots</label>
+      <label class="chk"><input id="fRef" type="checkbox" checked> Exact path (very fine RK4)</label>
+      <label class="chk"><input id="fCloud" type="checkbox"> A grid of start points (the flow map)</label>
+      <label class="chk"><input id="fBack" type="checkbox"> Integrate back from the end point</label>
+      <div class="stats"><div class="stat n"><b id="fNfe">–</b><span>field evaluations (NFE)</span></div><div class="stat"><b id="fErr">–</b><span>end-point error vs. exact</span></div><div class="stat"><b id="fRej">–</b><span>rejected adaptive steps</span></div></div>
+    </div>
+  </div>
+  <p class="cap">"Integrate back" runs the same field with time reversed from the end point. For a well-resolved solver it lands on the start again: a Neural ODE is invertible, which plain MLPs are not. With Euler and a large h the return trip misses.</p>
+</div>
+</section>
+
+<!-- ============================ 4. SOLVERS ============================ -->
+<section class="band alt" id="solvers">
+<div class="wrap">
+  <h2>Higher-order solvers buy accuracy per evaluation</h2>
+  <p class="lead">Every step costs evaluations of f<sub>θ</sub>, which is a full network pass. The chart uses the playground's current field, start point and T, and plots end-point error against the total number of evaluations. Steeper lines are higher-order methods: halve the step and Euler's error halves, RK4's falls 16-fold.</p>
+  <div class="demo">
+    <div class="pic"><div class="chart" id="convChart"></div></div>
+    <div class="ctl">
+      <h4>Reading the chart</h4>
+      <p class="cap">Both axes are logarithmic. Each line goes through step sizes from 1 to 1/256. A line's slope is minus its order of accuracy: about −1 for Euler, −2 for midpoint, −4 for RK4.</p>
+      <p class="cap">In a Neural ODE this is the depth/accuracy dial: the same trained f<sub>θ</sub> can be evaluated with a coarser solver for speed, or a finer one for accuracy, without retraining. Adaptive solvers pick the step themselves; their NFE grows when the learned dynamics become stiff, which is why training can slow down over time.</p>
+      <div class="stats"><div class="stat"><b id="ordE">–</b><span>measured Euler order</span></div><div class="stat"><b id="ordM">–</b><span>measured midpoint order</span></div><div class="stat"><b id="ordR">–</b><span>measured RK4 order</span></div></div>
+    </div>
+  </div>
+</div>
+</section>
+
+<!-- ============================ 5. ADJOINT ============================ -->
+<section class="band" id="adjoint">
+<div class="wrap">
+  <h2>Training: gradients flow backwards through the ODE</h2>
+  <p class="lead">To learn θ we need ∂L/∂z(0) and ∂L/∂θ. One way is to backpropagate through every solver stage (this site does that when it trains). The other, from Chen et al. (2018), is the adjoint method: solve a second ODE backwards in time, with memory that does not grow with the number of steps.</p>
+  <div class="eq">$$a(t)=\frac{\partial L}{\partial z(t)},\qquad \frac{da}{dt}=-a(t)^{\top}\frac{\partial f_\theta}{\partial z},\qquad \frac{dL}{d\theta}=\int_{T}^{0}-a(t)^{\top}\frac{\partial f_\theta}{\partial \theta}\,dt,\qquad a(T)=\frac{\partial L}{\partial z(T)}$$</div>
+  <div class="demo">
+    <div class="pic">
+      <div class="map"><canvas id="aC" aria-label="Forward trajectory, target point and the adjoint vectors along the reconstructed backward trajectory"></canvas><span class="tag">forward path, target ×, adjoint a(t) arrows</span></div>
+    </div>
+    <div class="ctl">
+      <div class="row"><label for="aField">Field</label><select id="aField"><option value="spiral" selected>Damped rotation</option><option value="vdp">Van der Pol</option><option value="net">Random neural network</option></select></div>
+      <div class="row"><label for="aT">Integration time T</label><output id="aTO"></output><input id="aT" type="range" min="0.3" max="8" step="0.1" value="3"></div>
+      <div class="row"><label for="aClick">A click sets</label><select id="aClick"><option value="start">the start z(0)</option><option value="target" selected>the target (loss L = ‖z(T) − target‖²)</option></select></div>
+      <div class="row"><label for="aProg">Backward pass progress</label><output id="aProgO"></output><input id="aProg" type="range" min="0" max="1" step="0.01" value="1"></div>
+      <label class="chk"><input id="aRecon" type="checkbox" checked> Show z(t) rebuilt backwards from z(T)</label>
+      <label class="chk"><input id="aDesc" type="checkbox"> Show the gradient-descent step on z(0)</label>
+      <div class="btns"><button id="aPlay">Play backward pass</button></div>
+      <div class="stats"><div class="stat n"><b id="aGA">–</b><span>∂L/∂z(0) by adjoint</span></div><div class="stat"><b id="aGF">–</b><span>by finite differences</span></div><div class="stat"><b id="aMem">–</b><span>states stored: backprop vs. adjoint</span></div></div>
+    </div>
+  </div>
+  <p class="cap">The adjoint vector a(t) starts at z(T) pointing from the target outwards (the direction that increases the loss) and is carried back to t = 0, bending with the field. The two gradient read-outs agree, so the backward ODE really is the gradient. Because z(t) is re-solved backwards, nothing from the forward pass needs to be stored.</p>
+</div>
+</section>
+
+<!-- ============================ 6. CLASSIFICATION ============================ -->
+<section class="band alt" id="classify">
+<div class="wrap">
+  <h2>MLP vs. Neural ODE on the same data, trained live</h2>
+  <p class="lead">Both models are trained right here with Adam on 200 points. The MLP learns a map in discrete layers. The Neural ODE learns a field that moves the points so that a single straight line separates the classes at time T. Scrub the time slider to watch the plane deform.</p>
+  <div class="demo">
+    <div class="pic">
+      <div class="two">
+        <div class="map"><canvas id="cM" aria-label="MLP decision regions"></canvas><span class="tag">MLP: decision regions</span></div>
+        <div class="map"><canvas id="cN" aria-label="Neural ODE flow of points and grid"></canvas><span class="tag" id="cNTag">Neural ODE at t = T</span></div>
+      </div>
+      <div class="chart" id="lossChart"></div>
+    </div>
+    <div class="ctl">
+      <div class="row"><label for="cData">Dataset</label><select id="cData"><option value="rings" selected>Nested rings</option><option value="moons">Two moons</option><option value="spiral">Two spirals</option><option value="xor">XOR blobs</option></select></div>
+      <div class="row"><label for="cNoise">Noise</label><output id="cNoiseO"></output><input id="cNoise" type="range" min="0" max="0.4" step="0.01" value="0.08"></div>
+      <h4>MLP</h4>
+      <div class="row"><label for="cMH">Hidden width</label><output id="cMHO"></output><input id="cMH" type="range" min="2" max="32" step="1" value="16"></div>
+      <div class="row"><label for="cMD">Hidden layers</label><output id="cMDO"></output><input id="cMD" type="range" min="1" max="4" step="1" value="2"></div>
+      <h4>Neural ODE</h4>
+      <div class="row"><label for="cNH">Width of f<sub>θ</sub></label><output id="cNHO"></output><input id="cNH" type="range" min="4" max="32" step="1" value="16"></div>
+      <div class="row"><label for="cNS">Solver steps</label><output id="cNSO"></output><input id="cNS" type="range" min="1" max="20" step="1" value="8"></div>
+      <div class="row"><label for="cNT">Integration time T</label><output id="cNTO"></output><input id="cNT" type="range" min="0.5" max="4" step="0.1" value="2"></div>
+      <div class="row"><label for="cNSolver">Solver</label><select id="cNSolver"><option value="euler">Euler</option><option value="midpoint">Midpoint</option><option value="rk4" selected>RK4</option></select></div>
+      <label class="chk"><input id="cAug" type="checkbox"> Augment: add one extra zero dimension (ANODE)</label>
+      <h4>Training and view</h4>
+      <div class="row"><label for="cLR">Learning rate</label><output id="cLRO"></output><input id="cLR" type="range" min="-3" max="-1" step="0.1" value="-2"></div>
+      <div class="row"><label for="cTime">View the flow at t</label><output id="cTimeO"></output><input id="cTime" type="range" min="0" max="1" step="0.01" value="1"></div>
+      <label class="chk"><input id="cAnim" type="checkbox"> Animate t from 0 to T</label>
+      <label class="chk"><input id="cGrid" type="checkbox" checked> Draw the deformed grid</label>
+      <label class="chk"><input id="cRegion" type="checkbox" checked> Shade decision regions</label>
+      <div class="btns"><button id="cTrain">Train</button><button id="cReset" class="sec">Reset weights</button></div>
+      <div class="stats">
+        <div class="stat m"><b id="cMAcc">–</b><span>MLP accuracy</span></div><div class="stat n"><b id="cNAcc">–</b><span>Neural ODE accuracy</span></div>
+        <div class="stat m"><b id="cMPar">–</b><span>MLP parameters</span></div><div class="stat n"><b id="cNPar">–</b><span>Neural ODE parameters</span></div>
+        <div class="stat m"><b id="cMMs">–</b><span>MLP ms / step</span></div><div class="stat n"><b id="cNMs">–</b><span>ODE ms / step (NFE <span id="cNfe"></span>)</span></div>
+      </div>
+    </div>
+  </div>
+  <p class="cap">Try nested rings without augmentation. In theory a continuous 2-D flow can never get the inner disc out of the ring around it, so no straight line at time T could separate them. With only 200 points the Neural ODE gets there anyway by squeezing the ring through the gaps between samples: watch the grid tear and points fly far out. Tick "Augment" and the points can lift into a third dimension and slide past each other. In a test run with these defaults, the augmented version reached 100% after about 100 training steps, the plain one after about 400.</p>
+</div>
+</section>
+
+<!-- ============================ 7. CROSSING ============================ -->
+<section class="band" id="cross">
+<div class="wrap">
+  <h2>Trajectories can't cross, so some maps are impossible</h2>
+  <p class="lead">In one dimension the difference is stark. Two ODE solutions can never pass through the same point at the same time, so a 1-D Neural ODE keeps the order of its inputs. It can never learn x ↦ −x. An MLP has no such constraint, and an augmented ODE escapes it by going around in a second dimension.</p>
+  <div class="demo">
+    <div class="pic">
+      <div class="two">
+        <div class="map"><canvas id="xT" aria-label="Neural ODE trajectories over time for inputs from minus one to one"></canvas><span class="tag">state z(t) for 13 inputs, t from 0 to T</span></div>
+        <div class="map"><canvas id="xF" aria-label="Target function and the fits of MLP and Neural ODE"></canvas><span class="tag">output vs. input</span></div>
+      </div>
+      <div class="chart" id="xChart"></div>
+    </div>
+    <div class="ctl">
+      <div class="row"><label for="xTarget">Target map</label><select id="xTarget"><option value="neg" selected>y = −x (reverse the order)</option><option value="sq">y = x² − 0.5 (fold)</option><option value="stretch">y = 1.6·x (stretch, order kept)</option><option value="sin">y = 0.8·sin(3x)</option></select></div>
+      <label class="chk"><input id="xAug" type="checkbox"> Augment the ODE with a second dimension</label>
+      <label class="chk"><input id="xJumps" type="checkbox" checked> Draw the MLP as straight jumps</label>
+      <div class="row"><label for="xH">Width (both models)</label><output id="xHO"></output><input id="xH" type="range" min="4" max="32" step="1" value="16"></div>
+      <div class="btns"><button id="xTrain">Train</button><button id="xReset" class="sec">Reset</button></div>
+      <div class="stats"><div class="stat m"><b id="xMM">–</b><span>MLP mean squared error</span></div><div class="stat n"><b id="xNM">–</b><span>Neural ODE mean squared error</span></div></div>
+      <p class="cap">Lines are shaded from light (input −1) to dark (input +1). With y = −x and no augmentation, the ODE lines squeeze toward 0 but never swap; the best it can do is collapse. A stretch is easy for both.</p>
+    </div>
+  </div>
+</div>
+</section>
+
+<!-- ============================ 8. TIME SERIES ============================ -->
+<section class="band alt" id="series">
+<div class="wrap">
+  <h2>Irregular samples, continuous time: where ODEs shine</h2>
+  <p class="lead">Observations of a dynamical system arrive at uneven times. An MLP of time, t ↦ (x, y), can only interpolate between samples. A Neural ODE learns the rule of motion dz/dt = f<sub>θ</sub>(z), so it can be evaluated at any time, including beyond the training window.</p>
+  <div class="demo">
+    <div class="pic">
+      <div class="two">
+        <div class="map"><canvas id="sP" aria-label="Phase plane with observations and both model trajectories"></canvas><span class="tag">phase plane</span></div>
+        <div class="map"><canvas id="sX" aria-label="First coordinate over time, training window shaded"></canvas><span class="tag">x(t): shaded = training window</span></div>
+      </div>
+      <div class="chart" id="sChart"></div>
+    </div>
+    <div class="ctl">
+      <div class="row"><label for="sSys">System</label><select id="sSys"><option value="spiral" selected>Damped oscillator</option><option value="vdp">Van der Pol limit cycle</option><option value="pend">Pendulum</option></select></div>
+      <div class="row"><label for="sN">Observations</label><output id="sNO"></output><input id="sN" type="range" min="6" max="60" step="1" value="24"></div>
+      <div class="row"><label for="sIrr">Irregularity of sampling times</label><output id="sIrrO"></output><input id="sIrr" type="range" min="0" max="1" step="0.05" value="0.7"></div>
+      <div class="row"><label for="sNoise">Observation noise</label><output id="sNoiseO"></output><input id="sNoise" type="range" min="0" max="0.3" step="0.01" value="0.03"></div>
+      <div class="row"><label for="sTrainFrac">Training window (share of time)</label><output id="sTrainFracO"></output><input id="sTrainFrac" type="range" min="0.3" max="1" step="0.05" value="0.5"></div>
+      <label class="chk"><input id="sTrue" type="checkbox" checked> Show the true trajectory</label>
+      <div class="btns"><button id="sTrain">Train</button><button id="sReset" class="sec">New samples</button></div>
+      <div class="stats">
+        <div class="stat m"><b id="sMIn">–</b><span>MLP error inside window</span></div><div class="stat n"><b id="sNIn">–</b><span>ODE error inside window</span></div>
+        <div class="stat m"><b id="sMOut">–</b><span>MLP error beyond window</span></div><div class="stat n"><b id="sNOut">–</b><span>ODE error beyond window</span></div>
+      </div>
+    </div>
+  </div>
+  <p class="cap">Errors are root-mean-square distances to the noise-free trajectory. The MLP of time often fits the window as well as the ODE, but past the window it has no idea what comes next. The ODE carries on with the dynamics it learned, so its error past the window is usually much lower.</p>
+</div>
+</section>
+
+<!-- ============================ 9. SUMMARY ============================ -->
+<section class="band" id="compare">
+<div class="wrap">
+  <h2>MLP or Neural ODE: what you gain and what you pay</h2>
+  <div class="big">
+    <div><b>L</b><span>MLP/ResNet parameters and memory grow with the number of layers</span></div>
+    <div class="hl"><b>1 f<sub>θ</sub></b><span>Neural ODE: one shared field for the whole continuous depth</span></div>
+    <div><b>NFE</b><span>the ODE's compute bill: field evaluations per forward pass, often 10–100× one MLP pass</span></div>
+  </div>
+  <div class="tw">
+  <table class="stack">
+    <thead><tr><th>Property</th><th>MLP / ResNet</th><th>Neural ODE</th></tr></thead>
+    <tbody>
+      <tr><td>What is learned</td><td>A fixed map built from L discrete layers</td><td>A vector field f<sub>θ</sub>(z, t); the output is where the input flows by time T</td></tr>
+      <tr><td>Depth</td><td>An integer, fixed before training</td><td>Continuous; the solver decides how many evaluations (NFE) it needs</td></tr>
+      <tr><td>Parameters</td><td>Grow with depth</td><td>Constant in depth: one f<sub>θ</sub> reused at every step</td></tr>
+      <tr><td>Training memory</td><td>O(L) stored activations</td><td>O(steps) when backpropagating through the solver; O(1) in depth with the adjoint</td></tr>
+      <tr><td>Speed</td><td>One pass</td><td>Many passes of f<sub>θ</sub>; can slow down as the learned dynamics stiffen</td></tr>
+      <tr><td>Expressiveness</td><td>Universal approximator, any map</td><td>A flow is a homeomorphism: trajectories never cross. Needs augmentation for maps like x ↦ −x or nested rings</td></tr>
+      <tr><td>Time</td><td>No notion of time; irregular samples need workarounds</td><td>Natural for irregular, continuous-time data; evaluate at any t, extrapolate the dynamics</td></tr>
+      <tr><td>Invertibility</td><td>Generally not invertible</td><td>Invertible: integrate backwards</td></tr>
+      <tr><td>Test-time dial</td><td>Fixed cost and accuracy</td><td>Trade accuracy for speed by changing the solver or tolerance</td></tr>
+      <tr><td>Inductive bias</td><td>None beyond the architecture</td><td>Smooth dynamics; physics can be written in, as with Kuramoto coupling in this repository</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>Rule of thumb: when the data are a static mapping and speed matters, use an MLP. When the data come from a process that evolves in time, are sampled irregularly, or when you want an interpretable dynamical law such as synchronising oscillators, a Neural ODE earns its extra compute.</p>
+</div>
+</section>
+
+<section class="band alt" id="notebook">
+<div class="wrap">
+  <h2>Run the same ideas in Python</h2>
+  <p>The notebook <a href="https://github.com/D2718281828nis/neuro-GAT-Kuramoto-NeuroODE/blob/main/examples/notebooks/08_neural_ode_explained.ipynb">08_neural_ode_explained.ipynb</a> walks through this page in PyTorch with the repository's own differentiable RK4 solver. It covers ResNet → ODE, solvers and NFE, an adjoint gradient check, MLP vs. Neural ODE vs. augmented Neural ODE, irregular time series, and finally the full <code>HierarchicalKuramotoODE</code>.</p>
+  <p><a href="https://colab.research.google.com/github/D2718281828nis/neuro-GAT-Kuramoto-NeuroODE/blob/main/examples/notebooks/08_neural_ode_explained.ipynb">Open it in Google Colab</a> · <a href="https://github.com/D2718281828nis/neuro-GAT-Kuramoto-NeuroODE">Repository</a></p>
+  <h3>Further reading</h3>
+  <ul class="refs">
+    <li>R. T. Q. Chen, Y. Rubanova, J. Bettencourt, D. Duvenaud. Neural Ordinary Differential Equations. NeurIPS 2018. <a href="https://arxiv.org/abs/1806.07366">arXiv:1806.07366</a></li>
+    <li>E. Dupont, A. Doucet, Y. W. Teh. Augmented Neural ODEs. NeurIPS 2019. <a href="https://arxiv.org/abs/1904.01681">arXiv:1904.01681</a></li>
+    <li>B. P. Chamberlain et al. GRAND: Graph Neural Diffusion. ICML 2021. <a href="https://arxiv.org/abs/2106.10934">arXiv:2106.10934</a></li>
+    <li>Y. Rubanova, R. T. Q. Chen, D. Duvenaud. Latent ODEs for Irregularly-Sampled Time Series. NeurIPS 2019. <a href="https://arxiv.org/abs/1907.03907">arXiv:1907.03907</a></li>
+    <li>Y. Kuramoto. Chemical Oscillations, Waves, and Turbulence. Springer, 1984.</li>
+    <li>W. L. Lim, O. Sourina, L. P. Wang. STEW: Simultaneous Task EEG Workload Data Set. IEEE TNSRE 26(11), 2018.</li>
+  </ul>
+</div>
+</section>
+
+<footer class="band">
+<div class="wrap">
+  <p>Everything on this page runs in your browser: a small hand-written engine (<code>engine.js</code>) with exact backpropagation through Euler, midpoint and RK4 steps. No data leave the page. MIT licence, as the repository.</p>
+</div>
+</footer>
+
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true}]})"></script>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

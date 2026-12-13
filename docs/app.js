@@ -377,6 +377,7 @@
       sine: { f: (z, a) => a * Math.sin(z), ex: (t, z0, a) => 2 * Math.atan(Math.tan(z0 / 2) * Math.exp(a * t)), z: [0.1, 3], z0: 0.3, a: 1, y: [-0.1, 3.4], txt: (a) => `${fmt(a, 2)}·sin z` },
     };
     let net, it = 0, running = false, data = null;
+    const tt = { net: null, it: 0, losses: [], ph: 2, u: 1, run: false, play: "", applied: false, c: null }; // the student of the teacher/student figure
     const eq = () => EQ[val("oEq")], A = bind("oA", (v) => v.toFixed(1), () => { collect(); draw(); }), Z0 = bind("oZ0", (v) => v.toFixed(2), () => draw());
     const N = bind("oN", (v) => v, () => { $("oK").max = N(); if (+$("oK").value > N()) $("oK").value = N(); $("oKO").textContent = $("oK").value; draw(); });
     const K = bind("oK", (v) => v, () => draw());
@@ -386,6 +387,7 @@
       data = { z0, obs: [...Array(NTR + 1).keys()].filter((i) => i % 2 === 0).map((i) => [i, e.ex((i * TT) / NTR, z0, a)]) };
       const zs = data.obs.map((o) => o[1]); data.lo = Math.min(...zs); data.hi = Math.max(...zs);
       net = new NE.Net([1, 16, 1], { seed: 5, zeroLast: 0.3 }); it = 0; for (let i = 0; i < 400; i++) trainStep();
+      tReset();
     }
     function trainStep() {
       const fw = NE.odeForward(net, [data.z0], dTr, "rk4"), gs = {}, n = data.obs.length;
@@ -461,15 +463,16 @@
     const cells = () => { for (const td of document.querySelectorAll("table.par td[data-l]")) { const i = td.cellIndex; td.dataset.l = i === 1 ? tr("Classic ODE") : i === 2 ? "Neural ODE" : ""; } };
     window.addEventListener("langchange", () => { trainBtn(); cells(); });
     /* ---- the flight recorder: one solve, call by call ---- */
+    const pStudent = () => val("pWho") === "student", pSrc = () => (pStudent() ? tt.net : net), pZ0 = () => (pStudent() ? tStart() : Z0());
     let pPlaying = false, pAcc = 0, pList = null;
     const pN = bind("pN", (v) => v, () => { pClamp(); drawP(); }), pSpeed = bind("pSpeed", (v) => v);
     bind("pCall", (v) => v, () => drawP());
     const pStages = () => (val("pSolver") === "rk4" ? 4 : 1);
     function pClamp() { const n = pN() * pStages(), c = $("pCall"); c.max = n; if (+c.value > n) c.value = n; $("pCallO").textContent = c.value; }
     function pSolve() { // record every network call of one solve
-      const n = pN(), hh = TT / n, rk = pStages() === 4, list = [], path = [Z0()];
-      const rec = (k, s, t, z) => { const hs = net.forward([z]); list.push({ k, s, t, z, hid: hs[1], o: hs[2][0] }); return hs[2][0]; };
-      let z = Z0();
+      const n = pN(), hh = TT / n, rk = pStages() === 4, list = [], path = [pZ0()];
+      const rec = (k, s, t, z) => { const hs = pSrc().forward([z]); list.push({ k, s, t, z, hid: hs[1], o: hs[2][0] }); return hs[2][0]; };
+      let z = pZ0();
       for (let k = 0; k < n; k++) {
         const t = k * hh;
         if (!rk) z += hh * rec(k, 0, t, z);
@@ -480,14 +483,14 @@
     }
     const sS = canvas($("pS"), drawP), sH = canvas($("pH"), drawP);
     function drawP() {
-      if (!net || !data) return;
+      if (!pSrc() || !data) return;
       pClamp(); const P = (pList = pSolve()), ci = +$("pCall").value, n = P.list.length, done = ci >= n, cur = P.list[Math.min(ci, n - 1)], st = pStages();
       const kDone = done ? pN() : Math.floor(ci / st), e = eq();
       // time series
       sS.fit(); const pad = (e.y[1] - e.y[0]) * 0.08, v = view(-0.3, TT + 0.15, e.y[0] - pad, e.y[1] + pad + (e.y[1] - e.y[0]) * 0.2);
       bg(sS); axes(sS, v, [0, 1, 2, 3, 4], e.y[1] > 3 ? [0, 1, 2, 3] : e.y[0] < -1 ? [-2, -1, 0, 1, 2] : [0, 0.5, 1, 1.5]);
       for (let k = 0; k <= pN(); k++) { const x = X(sS, v, k * P.hh); sS.ctx.fillStyle = rgba(COL.ink, 0.08); sS.ctx.fillRect(x - 0.5, 0, 1, sS.h); }
-      if (chk("pExact")) path(sS, v, [...Array(81).keys()].map((i) => [(i * TT) / 80, e.ex((i * TT) / 80, Z0(), A())]), COL.ink, 1.6, [5, 5], 0.7);
+      if (chk("pExact")) path(sS, v, [...Array(81).keys()].map((i) => [(i * TT) / 80, e.ex((i * TT) / 80, pZ0(), A())]), COL.ink, 1.6, [5, 5], 0.7);
       const pts = P.path.slice(0, kDone + 1).map((z, i) => [i * P.hh, z]);
       path(sS, v, pts, COL.node, 2.5); pts.forEach((p) => dot(sS, v, p, COL.node, 3.5, false));
       if (!done) {
@@ -523,13 +526,13 @@
       const what = !P.rk ? L2("Euler uses this answer directly", "Эйлер использует этот ответ напрямую")
         : [L2("stage 1: at the start of the step, on the path", "стадия 1: в начале шага, на пути"), L2("stage 2: at a trial point halfway, built from stage 1", "стадия 2: в пробной точке посередине, построенной по стадии 1"), L2("stage 3: halfway again, now built from stage 2", "стадия 3: снова посередине, теперь по стадии 2"), L2("stage 4: at the end of the step, built from stage 3", "стадия 4: в конце шага, по стадии 3")][cur.s];
       $("pRead").innerHTML = done
-        ? `<div>${L2("Finished", "Готово")}: z(4) = <b>${fmt(P.path.at(-1), 3)}</b>, ${L2("exact", "точно")} ${fmt(e.ex(TT, Z0(), A()), 3)}. ${L2(`The network was called ${n} times, with the same 49 weights every time.`, `Сеть вызвана ${n} раз, каждый раз с теми же 49 весами.`)}</div>`
+        ? `<div>${L2("Finished", "Готово")}: z(4) = <b>${fmt(P.path.at(-1), 3)}</b>, ${L2("exact", "точно")} ${fmt(e.ex(TT, pZ0(), A()), 3)}. ${L2(`The network was called ${n} times, with the same 49 weights every time.`, `Сеть вызвана ${n} раз, каждый раз с теми же 49 весами.`)}</div>`
         : `<div><b>${L2("input", "вход")}</b> z = ${fmt(cur.z, 3)} &nbsp;→&nbsp; <b>${L2("output", "выход")}</b> f<sub>θ</sub>(z) = <span class="m">${fmt(cur.o, 3)}</span></div><div class="cap">${what}</div>`
           + (P.rk && cur.s === 3 ? `<div>${L2("Step result", "Итог шага")}: z<sub>${cur.k + 1}</sub> = z<sub>${cur.k}</sub> + h·(k1 + 2k2 + 2k3 + k4)/6 = <b>${fmt(P.path[cur.k + 1], 3)}</b></div>` : "")
           + (!P.rk ? `<div>z<sub>${cur.k + 1}</sub> = ${fmt(cur.z, 3)} + ${fmt(P.hh, 2)}·${cur.o < 0 ? `(−${fmt(-cur.o, 3)})` : fmt(cur.o, 3)} = <b>${fmt(P.path[cur.k + 1], 3)}</b></div>` : "");
     }
     function pNet(z, hid, out, done) {
-      const P = net.p, W = 420, H = 300, xs = [70, 210, 350], ny = (j) => 12 + ((H - 60) * (j + 0.5)) / 16, yc = 12 + (H - 60) / 2;
+      const P = pSrc().p, W = 420, H = 300, xs = [70, 210, 350], ny = (j) => 12 + ((H - 60) * (j + 0.5)) / 16, yc = 12 + (H - 60) / 2;
       let mx = 1e-9; for (let j = 0; j < 16; j++) mx = Math.max(mx, Math.abs(P[j]), Math.abs(P[32 + j]));
       const e = [], ed = (x0, y0, x1, y1, w) => e.push(`<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="${w > 0 ? COL.c0 : COL.c1}" stroke-opacity="${(0.15 + (0.75 * Math.abs(w)) / mx).toFixed(2)}" stroke-width="${(0.6 + (1.8 * Math.abs(w)) / mx).toFixed(2)}"/>`);
       for (let j = 0; j < 16; j++) { ed(xs[0], yc, xs[1], ny(j), P[j]); ed(xs[1], ny(j), xs[2], yc, P[32 + j]); }
@@ -544,6 +547,159 @@
     on("pSolver", () => { pClamp(); drawP(); }); on("pTrial", () => drawP()); on("pExact", () => drawP());
     onFrame($("pS"), (dt) => { if (!pPlaying) return; pAcc += dt * pSpeed(); if (pAcc >= 1 || reduce) { pAcc = 0; pGo(1); if (+$("pCall").value >= +$("pCall").max) { pPlaying = false; pBtn(); } } });
     window.addEventListener("langchange", pBtn); pBtn();
+    /* ---- teacher and student: one training step in slow motion (tt is declared above, next to net) ---- */
+    const T_DUR = [1.6, 2.6, 1.5, 2.4, 1.8], T_MAX = 1000, tGrid = [...Array(81).keys()].map((i) => i / 80);
+    const tSpeed = bind("tSpeed", (v) => v.toFixed(1) + "×"), tZ0 = bind("tZ0", (v) => v.toFixed(2), () => { tt.ph = 1; tt.u = 1; tt.play = ""; tSync(); });
+    const tUse = () => val("tMode") === "use", tPath = () => val("tKind") === "path", lerp = (a, b, u) => a + (b - a) * u;
+    const tStart = () => (tUse() ? tZ0() : data.z0);
+    const tRule = () => { const e = eq(), a = e.z[0] - 0.1, b = e.z[1] + 0.1; return tGrid.map((g) => { const z = lerp(a, b, g); return [z, tt.net.out([z])[0]]; }); };
+    const tSolve = (z0) => NE.odeForward(tt.net, [z0], dTr, "rk4");
+    const tGap = (states, z0) => Math.max(...states.map((s, i) => Math.abs(s[0] - eq().ex((i * TT) / NTR, z0, A()))));
+    const tSlopes = () => data.obs.map(([, y]) => tt.net.out([y])[0]);
+    function tPrepare() { // forward and backward pass for the current weights; nothing is updated yet
+      const n = data.obs.length, fw = tSolve(data.z0), c = { states: fw.states.map((s) => s[0]), slopes: tSlopes(), rule: tRule(), adj: null, loss: 0 };
+      tt.net.zero();
+      if (tPath()) {
+        const g = Array(NTR + 1).fill(0), adj = Array(NTR + 1).fill(0);
+        for (const [i, y] of data.obs) { const r = c.states[i] - y; c.loss += (r * r) / n; g[i] = (2 * r) / n; }
+        // the same exact backward pass as NE.odeBackward, one solver step at a time, so that dL/dz(t) can be drawn
+        let a = [0];
+        for (let k = NTR; k >= 1; k--) { adj[k] = a[0] + g[k]; a = NE.odeBackward(tt.net, { states: [fw.states[k - 1], fw.states[k]], recs: [fw.recs[k - 1]] }, [dTr[0]], "rk4", { 1: [adj[k]] }); }
+        adj[0] = a[0] + g[0]; c.adj = adj;
+      } else for (const [, y] of data.obs) { const hs = tt.net.forward([y]), r = hs[2][0] - fC(y); c.loss += (r * r) / n; tt.net.backward(hs, [(2 * r) / n]); }
+      c.gn = Math.hypot(...tt.net.g); tt.c = c; tt.applied = false;
+    }
+    function tApply() { // the optimiser step; keeps the old curves so the change can be animated
+      const c = tt.c; tt.losses.push(c.loss); tt.net.adam(0.02 / (1 + tt.it / 400)); tt.it++;
+      const s = tSolve(data.z0).states.map((x) => x[0]); c.next = { states: s, slopes: tSlopes(), rule: tRule() };
+      c.next.loss = data.obs.reduce((q, [i, y], j) => q + (tPath() ? s[i] - y : c.next.slopes[j] - fC(y)) ** 2, 0) / data.obs.length; tt.applied = true;
+    }
+    function tReset() {
+      tt.net = new NE.Net([1, 16, 1], { seed: 5, zeroLast: 0.3 }); tt.it = 0; tt.losses = []; tt.run = false; tt.play = ""; tt.ph = 2; tt.u = 1;
+      const e = eq(), z = $("tZ0"); z.min = e.z[0]; z.max = e.z[1]; z.value = (data.lo + data.hi) / 2; $("tZ0O").textContent = tZ0().toFixed(2);
+      tPrepare(); tSync();
+    }
+    function tPhase(p) { // enter phase p of the current training step
+      if (tt.applied && p < 4) tPrepare();
+      if (p === 4) { if (tt.applied) tPrepare(); tApply(); }
+      tt.ph = p; tt.u = 0;
+    }
+    const sT = canvas($("tC"), tDraw), sR = canvas($("tR"), tDraw), sL = canvas($("tL"), tDraw);
+    const ticksOf = (e) => (e.y[1] > 3 ? [0, 1, 2, 3] : e.y[0] < -1 ? [-2, -1, 0, 1, 2] : [0, 0.5, 1, 1.5]);
+    function seg(st, v, p, slope, color, width, alpha = 1, w = 0.17) { path(st, v, [[p[0] - w, p[1] - w * slope], [p[0] + w, p[1] + w * slope]], color, width, null, alpha); }
+    function arrowUp(st, x, y, len, color, alpha) {
+      const c = st.ctx, s = Math.sign(len), y1 = y - len; if (Math.abs(len) < 2) return;
+      c.save(); c.globalAlpha = alpha; c.strokeStyle = c.fillStyle = color; c.lineWidth = 2.5; c.lineCap = "butt"; c.beginPath(); c.moveTo(x, y); c.lineTo(x, y1 + s * 5); c.stroke();
+      c.beginPath(); c.moveTo(x, y1); c.lineTo(x - 5, y1 + s * 8); c.lineTo(x + 5, y1 + s * 8); c.closePath(); c.fill(); c.restore();
+    }
+    function tDraw() {
+      if (!tt.net || !data || !tt.c) return;
+      const e = eq(), use = tUse(), byPath = tPath(), seen = chk("tTeach"), z0 = tStart(), c = tt.c, ph = use ? 1 : tt.ph, u = reduce ? 1 : tt.u, ob = data.obs.map(([i, y]) => [(i * TT) / NTR, y]);
+      const upd = !use && tt.applied, q = upd ? (ph === 4 ? u * u * (3 - 2 * u) : 1) : 0, N2 = c.next;
+      const states = use ? tSolve(z0).states.map((s) => s[0]) : c.states.map((s, i) => (upd ? lerp(s, N2.states[i], q) : s));
+      const slopes = c.slopes.map((s, i) => (upd ? lerp(s, N2.slopes[i], q) : s)), rule = upd ? c.rule.map((r, i) => [r[0], lerp(r[1], N2.rule[i][1], q)]) : c.rule;
+      const at = (t) => { const x = Math.min(NTR - 1e-9, Math.max(0, (t / TT) * NTR)), i = Math.floor(x); return lerp(states[i], states[i + 1], x - i); };
+      const upto = (t) => [...states.map((z, i) => [(i * TT) / NTR, z]).filter((p) => p[0] < t - 1e-9), [t, at(t)]];
+      // left: the plane (t, z)
+      sT.fit(); const pad = (e.y[1] - e.y[0]) * 0.08, v = view(-0.45, TT + 0.15, e.y[0] - pad, e.y[1] + pad + (e.y[1] - e.y[0]) * 0.22), x2 = sT.ctx;
+      bg(sT); axes(sT, v, [0, 1, 2, 3, 4], ticksOf(e));
+      x2.fillStyle = rgba(COL.c1, 0.1); x2.fillRect(0, Y(sT, v, data.hi), sT.w, Math.max(1, Y(sT, v, data.lo) - Y(sT, v, data.hi)));
+      const tNow = u * TT, tEnd = !use && ph === 0 ? tNow : TT;
+      if (seen) path(sT, v, tGrid.map((g) => [g * tEnd, e.ex(g * tEnd, z0, A())]), COL.ink, 1.8, [5, 5], 0.75);
+      if (!use) for (const [i, p] of ob.entries()) if (p[0] <= tEnd + 1e-9) { if (!byPath) seg(sT, v, p, fC(data.obs[i][1]), COL.c1, 3, 0.9); cross(sT, v, p, COL.c1, 4); }
+      if (!use && ph === 0) { if (seen) dot(sT, v, [tEnd, e.ex(tEnd, z0, A())], COL.ink, 5); }
+      else if (use || byPath) {
+        if (upd) path(sT, v, c.states.map((z, i) => [(i * TT) / NTR, z]), COL.node, 2, null, 0.3);
+        path(sT, v, upto(ph === 1 ? tNow : TT), COL.node, 2.8);
+        if (ph === 1 && u < 1) { const z = at(tNow); seg(sT, v, [tNow, z], tt.net.out([z])[0], COL.ink, 2.5, 1, 0.28); dot(sT, v, [tNow, z], COL.node, 6); } else if (use) dot(sT, v, [TT, at(TT)], COL.node, 6);
+        if (use) dot(sT, v, [0, z0], COL.node, 5);
+        if (ph >= 2) for (const [j, p] of ob.entries()) { // the gaps that make up the loss
+          const g = ph === 2 ? Math.max(0, Math.min(1, u * 2 - j / ob.length)) : 1, s = states[data.obs[j][0]];
+          path(sT, v, [[p[0], s], [p[0], lerp(s, p[1], g)]], COL.s2, 3, null, ph === 2 ? 1 : 0.4);
+        }
+        if (ph === 3) { // dL/dz(t) swept from T back to 0
+          const back = (1 - u) * TT, mx = Math.max(1e-9, ...c.adj.map(Math.abs));
+          x2.fillStyle = rgba(COL.s3, 0.12); x2.fillRect(X(sT, v, back), 0, X(sT, v, TT) - X(sT, v, back), sT.h);
+          x2.fillStyle = COL.s3; x2.fillRect(X(sT, v, back) - 1, 0, 2, sT.h);
+          c.adj.forEach((a, i) => { const t = (i * TT) / NTR; if (t >= back - 1e-9) { arrowUp(sT, X(sT, v, t), Y(sT, v, c.states[i]), (-a / mx) * sT.h * 0.2, COL.s3, 1); } });
+        }
+      } else { // slope matching: compare dz/dt point by point, no solver
+        const shown = ph === 1 ? u * ob.length : 99;
+        for (const [j, p] of ob.entries()) if (j < shown) {
+          if (upd) seg(sT, v, p, c.slopes[j], COL.node, 2, 0.3);
+          if (ph >= 2) { const w = 0.17, g = ph === 2 ? Math.max(0, Math.min(1, u * 2 - j / ob.length)) : 1; path(sT, v, [[p[0] + w, p[1] + w * slopes[j]], [p[0] + w, p[1] + w * lerp(slopes[j], fC(p[1]), g)]], COL.s2, 3, null, ph === 2 ? 1 : 0.5); }
+          seg(sT, v, p, slopes[j], COL.node, 3);
+        }
+      }
+      $("tTagC").textContent = use ? L2("the student alone, from a start you choose", "ученик один, из выбранного вами начала") : byPath ? L2("path z(t): teacher × and student", "путь z(t): учитель × и ученик") : L2("slopes dz/dt at the points ×", "наклоны dz/dt в точках ×");
+      // right: the plane (z, dz/dt), where each rule is one curve
+      sR.fit(); const tr0 = rule.map((r) => [r[0], fC(r[0])]), vals = tr0.map((r) => r[1]), lo = Math.min(...vals, 0), hi = Math.max(...vals, 0), h2 = (hi - lo) * 0.35 + 0.1;
+      const w = view(rule[0][0] - (rule[80][0] - rule[0][0]) * 0.06, rule[80][0], lo - h2, hi + h2 * 1.4), r2 = sR.ctx; bg(sR);
+      r2.fillStyle = rgba(COL.c1, 0.12); r2.fillRect(X(sR, w, data.lo), 0, Math.max(2, X(sR, w, data.hi) - X(sR, w, data.lo)), sR.h);
+      r2.strokeStyle = rgba(COL.ink, 0.25); r2.lineWidth = 1; r2.beginPath(); r2.moveTo(0, Y(sR, w, 0)); r2.lineTo(sR.w, Y(sR, w, 0)); r2.stroke();
+      if (seen) path(sR, w, tr0, COL.ink, 1.8, [5, 5], 0.75);
+      if (upd) path(sR, w, c.rule, COL.node, 2, null, 0.3);
+      path(sR, w, rule, COL.node, 2.8);
+      if (!use && !byPath) for (const [, y] of data.obs) cross(sR, w, [y, fC(y)], COL.c1, 3);
+      if (ph === 1) { const z = use || byPath ? at(tNow) : data.obs[Math.min(ob.length - 1, Math.floor(u * ob.length))][1]; dot(sR, w, [z, tt.net.out([z])[0]], COL.node, 6); }
+      r2.font = "12px Overpass, system-ui, sans-serif"; r2.fillStyle = COL.ink2; r2.textAlign = "center"; r2.textBaseline = "bottom";
+      for (let t = Math.ceil(w.x0); t <= w.x1; t++) r2.fillText(String(t), X(sR, w, t), sR.h - 3);
+      r2.textAlign = "right"; r2.fillText("z →", sR.w - 6, sR.h - 16);
+      $("tTagR").textContent = L2("rule dz/dt for every z", "правило dz/dt для каждого z");
+      // loss so far
+      sL.fit(); const ls = [...tt.losses, upd ? N2.loss : c.loss].map((l) => Math.log10(Math.max(l, 1e-8))), l0 = Math.floor(Math.min(...ls, -2)), l1 = Math.ceil(Math.max(...ls) + 0.1), m1 = Math.max(20, ls.length - 1), lv = view((-m1 * 48) / Math.max(60, sL.w - 62), m1 * (1 + 14 / Math.max(60, sL.w - 62)), l0 - (l1 - l0) * 0.18, l1 + (l1 - l0) * 0.35), l2 = sL.ctx;
+      bg(sL, COL.panel); l2.font = "12px Overpass, system-ui, sans-serif"; l2.textBaseline = "middle";
+      const every = Math.ceil((l1 - l0) / 3);
+      for (let p = l0; p <= l1; p += every) { l2.fillStyle = rgba(COL.ink, 0.12); l2.fillRect(X(sL, lv, 0), Y(sL, lv, p), sL.w, 1); l2.fillStyle = COL.ink2; l2.textAlign = "right"; l2.fillText(p < -2 ? (10 ** p).toExponential(0) : String(+(10 ** p).toPrecision(1)), X(sL, lv, 0) - 5, Y(sL, lv, p)); }
+      path(sL, lv, ls.map((y, i) => [i, y]), COL.s2, 2.2); dot(sL, lv, [ls.length - 1, ls.at(-1)], COL.s2, 4);
+      l2.fillStyle = COL.ink2; l2.textAlign = "right"; l2.textBaseline = "bottom"; l2.fillText(String(m1), X(sL, lv, m1), sL.h - 3); l2.textAlign = "left"; l2.fillText("0", X(sL, lv, 0), sL.h - 3);
+      $("tTagL").textContent = L2("loss after each training step, log scale", "потери после каждого шага обучения, лог. шкала");
+      // numbers and the sentence for the current phase
+      const loss = upd ? N2.loss : c.loss, gap = tGap(states.map((s) => [s]), z0);
+      $("tLoss").textContent = fmt(loss, 4); $("tIt").textContent = tt.it; $("tGap").textContent = use && !seen ? "?" : fmt(gap, 3);
+      for (const b of document.querySelectorAll("#tPh button")) { const p = +b.dataset.p; b.setAttribute("aria-pressed", String(p === ph)); b.style.setProperty("--u", p === ph ? u : p < ph ? 1 : 0); }
+      $("tRead").innerHTML = use
+        ? L2(`Start z(0) = ${fmt(z0, 2)}. The student was trained only on the path from ${fmt(data.z0, 2)}. Its answer: z(4) = <b>${fmt(states[NTR], 3)}</b>.`, `Начало z(0) = ${fmt(z0, 2)}. Ученик обучался только на пути из ${fmt(data.z0, 2)}. Его ответ: z(4) = <b>${fmt(states[NTR], 3)}</b>.`)
+          + " " + (seen ? L2(`The teacher says ${fmt(e.ex(TT, z0, A()), 3)}.`, `Учитель отвечает: ${fmt(e.ex(TT, z0, A()), 3)}.`) : L2("Tick “Show the teacher” to check it.", "Отметьте «Показать учителя», чтобы проверить."))
+          + (z0 < data.lo - 1e-9 || z0 > data.hi + 1e-9 ? " " + L2("This start is outside the band seen in training, so the rule there is a guess.", "Это начало вне полосы, виденной при обучении: правило там — догадка.") : "")
+        : [
+          L2(`The teacher solves dz/dt = ${e.txt(A())} and writes down ${ob.length} points${byPath ? "" : " with their slopes"}. The student gets only these numbers, not the formula.`, `Учитель решает dz/dt = ${e.txt(A())} и записывает ${ob.length} точек${byPath ? "" : " с наклонами"}. Ученик получает только эти числа, а не формулу.`),
+          byPath ? L2(`The student starts at the same z(0) = ${fmt(data.z0, 2)}. RK4 asks it for dz/dt ${NTR * 4} times and turns the answers into a path.`, `Ученик стартует из того же z(0) = ${fmt(data.z0, 2)}. RK4 спрашивает у него dz/dt ${NTR * 4} раз и превращает ответы в путь.`) : L2(`The student is asked for dz/dt at each of the ${ob.length} points. There is no path and no solver here.`, `У ученика спрашивают dz/dt в каждой из ${ob.length} точек. Здесь нет ни пути, ни решателя.`),
+          L2(`Orange bars are the ${byPath ? "gaps in z" : "gaps in slope"}. The loss is the mean of their squares: <b>${fmt(c.loss, 4)}</b>.`, `Оранжевые отрезки — ${byPath ? "расхождения по z" : "расхождения наклонов"}. Потери — среднее их квадратов: <b>${fmt(c.loss, 4)}</b>.`),
+          byPath ? L2(`The error travels back through the solver, from t = 4 to t = 0. Each green arrow says which way that point should move to lower the loss (−∂L/∂z). Combined, they give one correction per weight: 49 in all.`, `Ошибка идёт назад через решатель, от t = 4 к t = 0. Зелёная стрелка показывает, куда сдвинуть точку, чтобы потери упали (−∂L/∂z). Вместе они дают по одной поправке на каждый вес: всего 49.`) : L2("Each slope error goes straight into the network. Nothing is sent back through time, because no solver was used.", "Ошибка каждого наклона идёт прямо в сеть. Назад во времени ничего не передаётся: решателя не было."),
+          L2(`All 49 weights move a little. Loss ${fmt(c.loss, 4)} → <b>${upd ? fmt(N2.loss, 4) : "…"}</b>. The pale curve is the student before this step.`, `Все 49 весов немного сдвигаются. Потери ${fmt(c.loss, 4)} → <b>${upd ? fmt(N2.loss, 4) : "…"}</b>. Бледная кривая — ученик до этого шага.`),
+        ][ph];
+      if (val("pWho") === "student") drawP();
+    }
+    function tSync() { // labels and controls that depend on the mode
+      const use = tUse(), byPath = tPath();
+      $("tPh").hidden = use; $("tZRow").hidden = !use; $("tKRow").hidden = use; $("tTrain").hidden = use; $("tReset").hidden = use;
+      const names = [L2("Teacher shows", "Учитель показывает"), byPath ? L2("Student solves", "Ученик решает") : L2("Student answers", "Ученик отвечает"), L2("Compare", "Сравнение"), L2("Error goes back", "Ошибка идёт назад"), L2("Weights change", "Веса меняются")];
+      for (const b of document.querySelectorAll("#tPh button")) b.textContent = `${+b.dataset.p + 1} · ${names[b.dataset.p]}`;
+      $("tStep").textContent = tt.play ? tr("Pause") : use ? L2("Run the student", "Запустить ученика") : tt.u < 1 ? L2("Continue", "Продолжить") : L2("Play one training step", "Показать один шаг обучения");
+      $("tTrain").textContent = tt.run ? tr("Pause") : tt.it >= T_MAX ? L2("Training finished", "Обучение закончено") : L2("Train fast", "Обучить быстро"); $("tTrain").disabled = tt.it >= T_MAX;
+      tDraw();
+    }
+    on("tStep", () => {
+      tt.run = false;
+      if (tt.play) tt.play = ""; else { if (tt.u >= 1) { if (tUse()) { tt.ph = 1; tt.u = 0; } else tPhase(0); } tt.play = "all"; }
+      tSync();
+    }, "click");
+    for (const b of document.querySelectorAll("#tPh button")) b.addEventListener("click", () => { if (+b.dataset.p === 4 && tt.it >= T_MAX) return; tt.run = false; tPhase(+b.dataset.p); tt.play = "one"; tSync(); });
+    on("tTrain", () => { tt.run = !tt.run; tt.play = ""; if (tt.applied) tPrepare(); tt.ph = 2; tt.u = 1; tSync(); }, "click");
+    on("tReset", tReset, "click"); on("tKind", tReset); on("tTeach", tDraw);
+    on("tMode", () => { tt.run = false; tt.play = ""; if (tt.applied) tPrepare(); tt.ph = tUse() ? 1 : 2; tt.u = 1; $("tTeach").checked = !tUse(); tSync(); });
+    on("pWho", () => drawP());
+    onFrame($("tC"), (dt) => {
+      if (tt.run) { for (let i = 0; i < 2 && tt.it < T_MAX; i++) { tPrepare(); tApply(); } tPrepare(); if (tt.it >= T_MAX) { tt.run = false; tSync(); } else tDraw(); return; }
+      if (!tt.play) return;
+      tt.u += (dt * tSpeed()) / T_DUR[tt.ph];
+      if (tt.u < 1) { if (!reduce) tDraw(); return; }
+      tt.u = 1;
+      if (tt.play === "all" && !tUse() && tt.ph < 4) { if (tt.ph === 3 && tt.it >= T_MAX) tt.play = ""; else tPhase(tt.ph + 1); } else tt.play = "";
+      if (tt.play) tDraw(); else tSync();
+    });
+    window.addEventListener("langchange", tSync);
     trainBtn(); cells(); setEq();
   }
 

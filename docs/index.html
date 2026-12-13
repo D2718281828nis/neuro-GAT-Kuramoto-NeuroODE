@@ -33,6 +33,12 @@ pre{overflow-x:auto;background:var(--panel);border:1px solid var(--rule);border-
 .map.wide canvas{aspect-ratio:4/3}.map.wide2 canvas{aspect-ratio:2/1}
 .heat{width:100%;aspect-ratio:6/5;display:block}.map.flat canvas{aspect-ratio:3/1}
 h4.fig{font-size:clamp(18px,2vw,22px);font-weight:800;margin:34px 0 6px}
+[hidden]{display:none!important}
+.phases{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}@media(max-width:700px){.phases{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.phases button{position:relative;overflow:hidden;background:var(--panel);color:var(--ink2);border-color:var(--rule);font-size:14px;line-height:1.25;padding:8px 8px 11px;text-align:left}
+.phases button[aria-pressed=true]{color:var(--ink);border-color:var(--route)}
+.phases button::after{content:"";position:absolute;left:0;bottom:0;height:4px;width:calc(var(--u,0)*100%);background:var(--route)}
+.tread{min-height:5em}button:disabled{opacity:.5;cursor:default}
 table.par{margin:14px 0 22px}
 table.par td:first-child{width:11em}
 @media(max-width:600px){table.par td:first-child{padding-inline-start:0;width:auto;padding-top:6px}table.par td:first-child::before{display:none}}
@@ -256,7 +262,41 @@ ul.refs{padding-left:1.2em;max-width:80ch}ul.refs li{margin:6px 0}
   </table>
 
   <h4 class="fig" data-t="what.90">Inside one solve: every call of the network, step by step</h4>
-  <p data-t="what.91">This figure puts the two previous ones together. It replays one solve of the Neural ODE above (the same trained network, the same start z(0)) one network call at a time. The top plot is the time series being built step by step; the diagram is the 16 tanh units at the current call; the heat map keeps a column for every call made so far, so you can see the whole history of the hidden layer along the path.</p>
+  <p data-t="what.110">Think of a teacher and a student. The teacher is a true ODE: it knows the rule dz/dt = f(z), so it can produce the path z(t). The student is a network f<sub>θ</sub> with random weights. It never sees the rule, only the teacher’s numbers. In <b>training mode</b> the student answers, its answer is compared with the teacher’s, and the error corrects its weights. Then the teacher leaves, and in <b>use mode</b> the student works alone.</p>
+  <p data-t="what.111">That is the main idea of a Neural ODE, with two details to keep straight:</p>
+  <ul class="explain">
+    <li data-t="what.112"><b>The network does not replace the solver.</b> Euler or RK4 is fixed and has nothing to learn. The network replaces the right-hand side, the rule that says how fast z changes.</li>
+    <li data-t="what.113"><b>The teacher does not have to show dz/dt.</b> z(t) is enough: the solver turns the student’s velocities into a path, and paths are compared. Given exact slopes you could skip the solver and match them directly, which is often faster. Real measurements, such as EEG, come without exact slopes and without a known rule. Here the teacher is a known ODE only so that you can check the student.</li>
+  </ul>
+  <div class="demo">
+    <div class="pic">
+      <div class="phases" id="tPh" role="group" aria-label="Phases of one training step / Фазы шага обучения"><button data-p="0"></button><button data-p="1"></button><button data-p="2"></button><button data-p="3"></button><button data-p="4"></button></div>
+      <div class="map wide2"><canvas id="tC" aria-label="Path of the teacher ODE and path of the student network over time"></canvas><span class="tag" id="tTagC"></span></div>
+      <div class="insp tread" id="tRead"></div>
+      <div class="two">
+        <div class="map wide"><canvas id="tR" aria-label="Velocity dz/dt as a function of z for the teacher and the student"></canvas><span class="tag" id="tTagR"></span></div>
+        <div class="map wide"><canvas id="tL" aria-label="Training loss by training step"></canvas><span class="tag" id="tTagL"></span></div>
+      </div>
+      <div class="key"><span data-t="what.114"><i style="background:var(--ink)"></i>teacher (dashed): the true ODE</span><span data-t="what.115"><i style="background:var(--c1)"></i>× what the student is shown</span><span data-t="what.116"><i style="background:var(--node)"></i><bdi>student f<sub>θ</sub></bdi></span><span data-t="what.117"><i style="background:var(--s2)"></i>error</span><span data-t="what.118"><i style="background:var(--s3)"></i>correction sent back</span></div>
+    </div>
+    <div class="ctl">
+      <div class="row"><label for="tMode" data-t="what.119">Mode</label><select id="tMode"><option value="train" selected data-t="what.120">Training: the teacher checks every answer</option><option value="use" data-t="what.121">Use: the student works alone</option></select></div>
+      <div class="row" id="tKRow"><label for="tKind" data-t="what.122">What the teacher shows</label><select id="tKind"><option value="path" selected data-t="what.123">Only z(t): a Neural ODE</option><option value="slope" data-t="what.124">z(t) and exact dz/dt: slope matching</option></select></div>
+      <div class="row" id="tZRow" hidden><label for="tZ0" data-t="what.125">New start z(0)</label><output id="tZ0O"></output><input id="tZ0" type="range" min="-2" max="2" step="0.05" value="0.9"></div>
+      <div class="row"><label for="tSpeed" data-t="what.126">Animation speed</label><output id="tSpeedO"></output><input id="tSpeed" type="range" min="0.5" max="3" step="0.5" value="1"></div>
+      <label class="chk"><input id="tTeach" type="checkbox" checked> <span data-t="what.127">Show the teacher (for you; the student never sees the dashed lines)</span></label>
+      <div class="btns"><button id="tStep">Play one training step</button><button id="tTrain" class="sec">Train fast</button><button id="tReset" class="sec" data-t="what.128">Start over</button></div>
+      <div class="stats">
+        <div class="stat n"><b id="tLoss">–</b><span data-t="what.129">training loss</span></div>
+        <div class="stat"><b id="tIt">–</b><span data-t="what.33">training steps so far</span></div>
+        <div class="stat"><b id="tGap">–</b><span data-t="what.130">largest gap between the two paths</span></div>
+      </div>
+      <p class="cap" data-t="what.131">Try this. (1) Play one step, or press a phase above the plot to see only that phase. (2) Train fast and watch the two rules draw together inside the shaded band, the only values of z the student has seen. With the pendulum-like equation the paths match well before the rules do: a small loss does not prove that the rule is right. (3) Switch to Use, pick a new start, guess how well the student does, then show the teacher. The equation and its rate come from the previous figure; changing them there gives the student a new teacher.</p>
+    </div>
+  </div>
+
+  <h4 class="fig" data-t="what.132">Phase 2 up close: one solve, call by call</h4>
+  <p data-t="what.91">“Student solves” hides many network calls. This figure replays one solve, one call at a time. Choose whose solve to watch: the network already trained in the previous comparison, or the student above exactly as it is now. The top plot is the path being built; the diagram is the 16 tanh units at the current call; the heat map keeps a column for every call so far, so you can see the history of the hidden layer along the path.</p>
   <div class="demo">
     <div class="pic">
       <div class="map wide2"><canvas id="pS" aria-label="Time series built one solver step at a time"></canvas><span class="tag" id="pTagS"></span></div>
@@ -266,6 +306,7 @@ ul.refs{padding-left:1.2em;max-width:80ch}ul.refs li{margin:6px 0}
       </div>
     </div>
     <div class="ctl">
+      <div class="row"><label for="pWho" data-t="what.133">Whose solve</label><select id="pWho"><option value="trained" selected data-t="what.134">The network trained in the previous comparison</option><option value="student" data-t="what.135">The student above, as it is now</option></select></div>
       <div class="row"><label for="pSolver" data-t="what.20">Solver</label><select id="pSolver"><option value="euler" data-t="what.21">Euler: 1 network call per step</option><option value="rk4" selected data-t="what.22">RK4: 4 network calls per step</option></select></div>
       <div class="row"><label for="pN" data-t="what.23">Solver steps</label><output id="pNO"></output><input id="pN" type="range" min="2" max="16" step="1" value="5"></div>
       <div class="row"><label for="pCall" data-t="what.93">Network call</label><output id="pCallO"></output><input id="pCall" type="range" min="0" max="20" step="1" value="6"></div>
